@@ -123,8 +123,8 @@ claude plugin install team@team
 - **Одной командой:** `claude plugin install team --marketplace zmeytee/team`.
 - **Только для одного проекта:** `claude plugin install team@team --scope local` из каталога проекта.
 - **Отключить и включить:** `claude plugin disable team@team` и `claude plugin enable team@team`. На один запуск, не трогая настройки: `claude --settings '{"enabledPlugins":{"team@team":false}}'`.
-- **Обновить:** `claude plugin marketplace update ai-harness`, затем `claude plugin update team@team`, затем перезапустить Claude Code.
-- **Удалить:** `claude plugin uninstall team@team` — вместе с данными плагина (файлами-признаками); `--keep-data` оставляет данные. `claude plugin marketplace remove ai-harness` снимает плагин и стирает его данные.
+- **Обновить:** `claude plugin marketplace update team`, затем `claude plugin update team@team`, затем перезапустить Claude Code.
+- **Удалить:** `claude plugin uninstall team@team` — вместе с данными плагина (файлами-признаками); `--keep-data` оставляет данные. `claude plugin marketplace remove team` снимает плагин и стирает его данные.
 - **Доступ.** Источник вида `owner/repo` Claude Code пробует сначала по SSH, затем по HTTPS; адрес `https://…` работает только с помощником учётных данных git.
 - Внутри сессии те же действия: `/plugin marketplace add …`, `/plugin install team@team`, `/plugin disable|enable|uninstall team@team`.
 - Проверка: `claude plugin list` показывает `team@team` включённым; в сессии `/agents` показывает `team:*`, команда `/team:on` доступна.
