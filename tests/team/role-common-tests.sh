@@ -9,7 +9,7 @@
 # поэтому имена в `skills` взяты в кавычки); нет парсера — проверки YAML помечаются SKIP и считаются в итоге, а не
 # проходят. Контроль — мутанты копии плагина во временном каталоге: каждая проверка обязана упасть на своём мутанте,
 # а копия без изменений — пройти целиком.
-#   sh tests/team/role-common-tests.sh [каталог плагина]   (по умолчанию — корень этого репозитория)
+#   sh tests/team/role-common-tests.sh [каталог плагина]   (по умолчанию — plugins/team этого репозитория)
 #   YAML_RUBY=<путь к ruby> — другой интерпретатор для разбора YAML
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 SRC=$(cd "${1:-$HERE/../..}" && pwd -P) || { echo "нет каталога плагина"; exit 1; }
@@ -80,6 +80,13 @@ skill_ok() {   # skill_ok <каталог плагина> <имя навыка>:
     grep -q -x -F "name: $2" "$T/x.fm" && ! grep -q -E '^disable-model-invocation:[[:space:]]*true' "$T/x.fm"
 }
 
+role_files() {   # role_files <корень плагина>: плоские роли и роли адаптера claude, без профилей других хостов
+    {
+        find "$1/agents" -maxdepth 1 -type f -name '*.md' -print
+        [ ! -d "$1/agents/claude" ] || find "$1/agents/claude" -type f -name '*.md' -print
+    } | sort
+}
+
 verify() {   # verify <каталог плагина>: по строке PASS или FAIL на каждую проверку
     P=$1; SK=$P/skills/$SKILL/SKILL.md
     PN=$(plugin_name "$P"); PFX="$PN:"
@@ -115,7 +122,7 @@ verify() {   # verify <каталог плагина>: по строке PASS и
     else skip "$Y" "нет парсера YAML ($YAML_RUBY): не проверено"; fi
 
     N=0; f1=""; f2=""; f3=""; f4=""; f5=""; f6=""
-    for f in "$P"/agents/*.md; do
+    for f in $(role_files "$P"); do
         [ -f "$f" ] || continue
         N=$((N + 1)); r=$(basename "$f" .md)
         skills_of "$f" > "$T/r.skills"; body "$f" > "$T/r.body"
@@ -137,7 +144,7 @@ verify() {   # verify <каталог плагина>: по строке PASS и
     [ -z "$f6" ]; res "[R6] у каждой роли осталась своя форма («Форма роли…»)" $? "нет:$f6"
     Y="[Y2] frontmatter каждой роли разбирается как YAML: словарь, name и description — строки, skills и disallowedTools — списки строк"
     if [ "$YOK" = 1 ]; then
-        if [ "$N" -ge 1 ]; then e=$(yaml_bad "$P"/agents/*.md); else e=""; fi
+        if [ "$N" -ge 1 ]; then e=$(yaml_bad $(role_files "$P")); else e=""; fi
         [ -z "$e" ]; res "$Y" $? "не годен: $(printf '%s' "$e" | tr '\n' ';')"
     else skip "$Y" "нет парсера YAML ($YAML_RUBY): не проверено"; fi
 }
@@ -147,7 +154,7 @@ echo "=== A. навык $SKILL и роли плагина $PN0"
 verify "$SRC"
 
 echo "=== B. контроль: копия без изменений проходит, каждая проверка падает на своём мутанте"
-mk()   { rm -rf "$T/m"; cp -R "$SRC" "$T/m"; M=$T/m; R=$(ls "$M"/agents/*.md | head -1); }
+mk()   { rm -rf "$T/m"; cp -R "$SRC" "$T/m"; M=$T/m; R=$(role_files "$M" | head -1); }
 edit() { sed "$2" "$1" > "$1.new" && mv "$1.new" "$1"; }   # edit <файл> <выражение sed>
 run_copy() { ( PASS=0; FAIL=0; SKIP=0; verify "$M" ) > "$T/out" 2>&1; }
 expect_fail() {   # expect_fail <мутант> <id…>
@@ -170,7 +177,7 @@ mk; rm "$M/bin/team-wait"; expect_fail "нет bin/team-wait" S7
 mk; rm "$M/bin/team-watch"; expect_fail "нет bin/team-watch" S7
 mk; edit "$M/skills/$SKILL/SKILL.md" 's|${CLAUDE_PLUGIN_ROOT}/bin/team-watch|team-watch|'; expect_fail "в навыке нет запасного пути team-watch" S7
 mk; edit "$M/.claude-plugin/plugin.json" '/^[[:space:]]*"name"[[:space:]]*:/d'; expect_fail "в plugin.json нет имени" P0
-mk; rm "$M"/agents/*.md; expect_fail "в agents/ нет ролей" R0
+mk; rm -r "$M/agents"; expect_fail "в agents/ нет ролей" R0
 mk; edit "$M/skills/$SKILL/SKILL.md" '/^description:/s/"$//'; expect_fail "битый YAML во frontmatter навыка (кавычка не закрыта)" Y1
 mk; edit "$M/skills/$SKILL/SKILL.md" 's/формой роли\./формой роли ниже./'; expect_fail "ссылка по порядку «ниже»" S8
 mk; { echo ---; fm "$S"; echo ---; } > "$M/skills/$SKILL/SKILL.md"; expect_fail "навык без текста" S6 S9
