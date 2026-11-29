@@ -1,0 +1,388 @@
+#!/bin/sh
+# team-wait — ждать условие одним блокирующим вызовом вместо серии ходов-опросов (`date; tail`, `wc -l`, `ls`) и
+# самописного цикла с sleep: каждый ход агента перечитывает весь контекст, а один вызов — нет. Нужен для чужого условия
+# и для своей фоновой команды дольше 10 минут; своя команда до 10 минут ждётся обычным вызовом Bash с timeout.
+#
+#   team-wait --file <путь>                  ждать, пока файл появится и станет непустым
+#   team-wait --log <файл> --match <шаблон>  ждать, пока в логе появится строка по шаблону (ERE, как grep -E)
+#   team-wait --pid <pid>                    ждать, пока процесс завершится
+#
+#     --timeout <сек>   сколько ждать: 1–590, по умолчанию 590. Вызов Bash живёт не дольше 10 минут, а без
+#                       timeout обрывается через 2: вызывай с timeout: 600000, иначе выдачи не будет
+#     --log <файл>      вместе с --file или --pid: показать хвост этого лога, когда ожидание кончилось
+#
+# Условие одно на вызов. Выдача одна и короткая: первая строка — причина («готово» или «таймаут») и сколько
+# ждали; для --log — найденная строка; хвост лога (6 строк), если лог задан. Код выхода: 0 — готово, 1 — таймаут
+# (условие не наступило: повтори вызов), 2 — ошибка вызова. Код 143 или 144 без выдачи — вызов оборвала среда,
+# это не результат: условие проверь заново.
+#
+#   --file  файл есть и не пуст. Файл, который пишется постепенно, готов с первого байта: для таких ждут --log
+#           или --pid. Пустой файл-флаг не годится — пиши в него хоть слово.
+#   --log   шаблон ищется по всему логу, а не только в новых строках: старая строка в переиспользованном логе даст
+#           ложное «готово». Жди в свежем логе от своей команды или по уникальной метке (например, со временем
+#           запуска). Лога ещё нет — ждём, пока появится. Шаблон — ERE без \d: цифры пиши как [0-9].
+#   --pid   процесс завершился или его уже не было на момент вызова (в выдаче так и сказано). Код выхода чужого
+#           процесса узнать нельзя: его получает родитель. Свою фоновую команду (run_in_background) ждут иначе:
+#           файл её вывода Bash называет в своём ответе, а среда заканчивает его строкой «[exited with code N]» —
+#           жди --log <файл вывода> --match '^\[exited with code': в найденной строке будет код выхода.
+#
+# Внутри только чтение: test, stat, grep, tail, kill -0, ps. Ни сети, ни записи, ни вызова модели.
+# Лог читается, только если его путь не закрыт правилом Read(...) из deny в настройках: пользователя
+# ($CLAUDE_CONFIG_DIR/settings.json, по умолчанию ~/.claude/settings.json) и проекта (.claude/settings.json и
+# .claude/settings.local.json в текущем каталоге и выше). Хука на чтение нет, и через эту команду секрет иначе попал бы
+# в транскрипт. Правил не прочитать (файл настроек не разбирается, ссылка на него оборвана, нет ни jq, ни python3) — лог
+# не читаем; нет файла настроек вовсе — запретов нет. Правила управляемых (managed) настроек не читаются. Это защита
+# от случайного чтения, а не граница безопасности: окружение вызова (HOME, CLAUDE_CONFIG_DIR) она не охраняет.
+
+set -u
+
+START=$(date +%s)
+INTERVAL=2      # проверка раз в 2 с: ждут минуты, секунда точности ни к чему
+TAIL_N=6        # строк хвоста лога в выдаче
+LINE_MAX=240    # байт на строку выдачи: у логов бывают строки в мегабайт
+TAB=$(printf '\t')
+NL='
+'
+
+die() { printf 'team-wait: %s\n' "$1" >&2; exit 2; }
+show_help() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
+elapsed() { printf '%s' "$(( $(date +%s) - START ))"; }
+
+# Вызов оборван средой (Bash без timeout: 600000 живёт 2 минуты): хотя бы строка о причине.
+trap 'printf "прервано: вызов оборван на %s-й секунде ожидания. Bash без timeout: 600000 обрывается через 2 минуты.\n" "$(elapsed)"; exit 143' TERM HUP INT
+
+# --опция=значение → --опция значение
+_n=$#
+while [ "$_n" -gt 0 ]; do
+    _a=$1; shift; _n=$((_n - 1))
+    case "$_a" in
+        --file=*|--log=*|--match=*|--pid=*|--timeout=*) set -- "$@" "${_a%%=*}" "${_a#*=}" ;;
+        *) set -- "$@" "$_a" ;;
+    esac
+done
+
+FILE=""; LOGF=""; MATCH=""; HAS_MATCH=0; PID=""; TIMEOUT=590
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help|help) show_help; exit 0 ;;
+        --file|--log|--match|--pid|--timeout)
+            [ $# -ge 2 ] && [ -n "$2" ] || die "$1: нужно значение"
+            case "$1" in
+                --file) FILE=$2 ;;
+                --log) LOGF=$2 ;;
+                --match) MATCH=$2; HAS_MATCH=1 ;;
+                --pid) PID=$2 ;;
+                --timeout) TIMEOUT=$2 ;;
+            esac
+            shift 2 ;;
+        *) die "неизвестный аргумент «$1». Справка: team-wait -h" ;;
+    esac
+done
+
+_c=0
+[ -n "$FILE" ] && _c=$((_c + 1))
+[ -n "$PID" ] && _c=$((_c + 1))
+[ "$HAS_MATCH" = 1 ] && _c=$((_c + 1))
+if [ "$_c" -eq 0 ]; then
+    [ -n "$LOGF" ] && die "--log сам по себе не условие: добавь --match (а с --file или --pid лог только покажет хвост)"
+    die "нужно условие: --file, --log с --match или --pid. Справка: team-wait -h"
+fi
+[ "$_c" -eq 1 ] || die "условие одно на вызов: --file, --log с --match или --pid"
+[ "$HAS_MATCH" = 1 ] && [ -z "$LOGF" ] && die "--match требует --log"
+
+case "$TIMEOUT" in ''|*[!0-9]*|??????*) die "--timeout: нужно целое число секунд, от 1 до 590" ;; esac
+TIMEOUT=$(expr "$TIMEOUT" + 0)
+[ "$TIMEOUT" -ge 1 ] && [ "$TIMEOUT" -le 590 ] \
+    || die "--timeout: от 1 до 590 с (вызов Bash живёт не дольше 10 минут); при таймауте повтори вызов"
+
+abs() {
+    case "$1" in
+        "~/"*) _r=${1#\~/}; printf '%s' "${HOME:-}/$_r" ;;
+        /*) printf '%s' "$1" ;;
+        *) printf '%s' "$PWD/$1" ;;
+    esac
+}
+[ -n "$FILE" ] && FILE=$(abs "$FILE")
+[ -n "$LOGF" ] && LOGF=$(abs "$LOGF")
+
+if [ -n "$PID" ]; then
+    case "$PID" in *[!0-9]*|??????*) die "--pid: нужен числовой pid" ;; esac
+    PID=$(expr "$PID" + 0)
+    [ "$PID" -gt 1 ] || die "--pid: $PID не пользовательский процесс"
+    # Предок вызова (оболочка Bash, подоболочка, обёртка) ждёт нас и не завершится раньше: ждать его конца — зря висеть.
+    _p=$$
+    while [ "$_p" -gt 1 ]; do
+        [ "$_p" -ne "$PID" ] || die "--pid: $PID — сам вызов или оболочка, которая его запустила; она не завершится, пока ждёшь"
+        _p=$(ps -o ppid= -p "$_p" 2>/dev/null | tr -d ' ')
+        case "$_p" in ''|*[!0-9]*) break ;; esac
+    done
+fi
+
+if [ "$HAS_MATCH" = 1 ]; then
+    printf '\n' | LC_ALL=C grep -q -E -e "$MATCH" 2>/dev/null; _rc=$?
+    [ "$_rc" -eq 2 ] && die "--match: шаблон не разбирается как ERE (как у grep -E)"
+    [ "$_rc" -eq 0 ] && die "--match: шаблон совпадает с пустой строкой и сработает на первой же строке лога"
+fi
+
+# ---- запреты чтения ----------------------------------------------------------------------------------------------
+# Правила Read(...) из deny превращаются в шаблоны case. Пути правил — как в Claude Code: «//абсолютный»,
+# «~/от дома», «/от корня источника настроек» (у пользователя — его каталог настроек, у проекта — корень проекта),
+# «путь» и «./путь» — от текущего каталога. Регистр не различаем (на APFS он не важен), * и ** — любой текст, включая
+# «/». Правило закрывает и всё внутри названного каталога; «/**/» подходит и к нулю каталогов; имя без «/» и без «./»
+# (например .env.local) подходит на любой глубине, как в gitignore. Голое Read в deny закрывает любой лог. Лишний
+# шаблон только закрывает больше, поэтому при сомнении (физический и логический путь, корень проекта и текущий каталог)
+# берём оба.
+DENY=""     # строки «шаблон TAB правило TAB файл настроек»
+RBASES=""   # от чего считать пути «от текущего каталога»; по одному на строку, каждый с \n на конце
+SEEN=""     # корни проектов, уже просмотренные
+
+add_base() {
+    [ -n "$1" ] || return 0
+    case "$NL$RBASES" in *"$NL$1$NL"*) ;; *) RBASES="$RBASES$1$NL" ;; esac
+    _bp=$(cd "$1" 2>/dev/null && pwd -P) || return 0
+    case "$NL$RBASES" in *"$NL$_bp$NL"*) ;; *) RBASES="$RBASES$_bp$NL" ;; esac
+}
+
+# $1 — абсолютный шаблон; в DENY попадает он (в нижнем регистре) и его вариант с «/**/» → «/»
+add_pat() {
+    _lc=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    DENY="$DENY$_lc$TAB$R_ORIG$TAB$R_SRC$NL"
+    case $_lc in
+        *"/**/"*)
+            _v=$(printf '%s' "$_lc" | sed 's|/\*\*/|/|g')
+            DENY="$DENY$_v$TAB$R_ORIG$TAB$R_SRC$NL" ;;
+    esac
+}
+
+# $1 — правило из deny как в настройках; $2 — от чего считать путь «/от корня»; файл настроек — в R_SRC
+add_rule() {
+    R_ORIG=$1
+    case $1 in
+        Read) add_pat '/*'; return 0 ;;
+        'Read('*')') _a=${1#Read\(}; _a=${_a%\)} ;;
+        *) return 0 ;;
+    esac
+    [ -n "$_a" ] || return 0
+    case $_a in
+        //*) add_pat "${_a#/}" ;;
+        '~'|'~/'*) add_pat "$HOME${_a#\~}" ;;
+        /*) add_pat "$2/${_a#/}" ;;
+        *)
+            case $_a in ./*|*/*) _deep=0 ;; *) _deep=1 ;; esac
+            _r=${_a#./}
+            _bs=$RBASES
+            while [ -n "$_bs" ]; do
+                _b=${_bs%%"$NL"*}; _bs=${_bs#*"$NL"}
+                add_pat "$_b/$_r"
+                [ "$_deep" = 1 ] && add_pat "$_b/*/$_r"
+            done ;;
+    esac
+}
+
+# Строки deny из файла настроек, по одной. Код не 0 — разобрать не вышло: правил не знаем, лог не читаем.
+json_rules() {
+    if command -v jq >/dev/null 2>&1; then
+        jq -r '(.permissions.deny // [])[] | strings' "$1" 2>/dev/null
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -I -c '
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        d = json.load(f)
+    if not isinstance(d, dict):
+        sys.exit(1)
+    p = d.get("permissions")
+    if p is None:
+        sys.exit(0)
+    if not isinstance(p, dict):
+        sys.exit(1)
+    deny = p.get("deny")
+    if deny is None:
+        sys.exit(0)
+    if not isinstance(deny, list):
+        sys.exit(1)
+    for r in deny:
+        if isinstance(r, str):
+            print(r)
+except Exception:
+    sys.exit(1)
+' "$1" 2>/dev/null
+    else
+        return 3
+    fi
+}
+
+load_file() {   # $1 — файл настроек; $2 — корень для «/путь»
+    R_SRC=$1
+    _out=$(json_rules "$1") \
+        || die "лог не читаю: не вышло прочитать запреты чтения из $1 (файл не разбирается как JSON или нет ни jq, ни python3)"
+    while IFS= read -r _line; do
+        add_rule "$_line" "$2"
+    done <<EOF
+$_out
+EOF
+}
+
+scan_root() {   # $1 — каталог, в котором может лежать проектный .claude
+    _dp=$(cd "$1" 2>/dev/null && pwd -P) || return 0
+    case "$NL$SEEN" in *"$NL$_dp$NL"*) return 0 ;; esac
+    SEEN="$SEEN$_dp$NL"
+    [ "$_dp/.claude" = "$_cfgp" ] && return 0
+    for _n in settings.json settings.local.json; do
+        if [ ! -f "$_dp/.claude/$_n" ]; then
+            [ -L "$_dp/.claude/$_n" ] && die "лог не читаю: $_dp/.claude/$_n — ссылка, которая не ведёт на файл; правил запрета не прочитать"
+            continue
+        fi
+        add_base "$_dp"
+        FILES="$FILES$_dp/.claude/$_n$TAB$_dp$NL"
+    done
+}
+
+load_rules() {
+    [ -n "${HOME:-}" ] || die "лог не читаю: не задан HOME, не найти настройки пользователя"
+    _cfg=${CLAUDE_CONFIG_DIR:-}
+    case $_cfg in '~') _cfg=$HOME ;; '~/'*) _cfg=$HOME/${_cfg#\~/} ;; esac
+    [ -n "$_cfg" ] || _cfg=$HOME/.claude
+    _cfgp=$(cd "$_cfg" 2>/dev/null && pwd -P) || _cfgp=""
+    FILES=""
+    add_base "$PWD"
+    if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then add_base "$CLAUDE_PROJECT_DIR"; scan_root "$CLAUDE_PROJECT_DIR"; fi
+    _d=$PWD
+    while :; do
+        scan_root "$_d"
+        [ "$_d" = / ] && break
+        _d=$(dirname "$_d")
+    done
+    if [ -f "$_cfg/settings.json" ]; then
+        load_file "$_cfg/settings.json" "${_cfgp:-$_cfg}"
+    elif [ -L "$_cfg/settings.json" ]; then
+        die "лог не читаю: $_cfg/settings.json — ссылка, которая не ведёт на файл; правил запрета не прочитать"
+    fi
+    while IFS="$TAB" read -r _f _root; do
+        [ -n "$_f" ] || continue
+        load_file "$_f" "$_root"
+    done <<EOF
+$FILES
+EOF
+}
+
+[ -n "$LOGF" ] && load_rules
+
+# Первое правило из stdin, под которое подходит хотя бы один из путей $1 и $2 (оба в нижнем регистре):
+# печатает «правило TAB файл настроек».
+deny_hit() {
+    while IFS="$TAB" read -r _g _o _s; do
+        [ -n "$_g" ] || continue
+        case $1 in $_g|$_g/*) printf '%s\t%s' "$_o" "$_s"; return 0 ;; esac
+        case $2 in $_g|$_g/*) printf '%s\t%s' "$_o" "$_s"; return 0 ;; esac
+    done
+    return 1
+}
+
+# Лог можно читать: он есть, это файл и ни его физический путь (без симлинков и «..»), ни путь как задан не закрыты
+# запретом. Закрыт — выход 2 до первого чтения. Лога ещё нет — 1.
+log_ready() {
+    [ -e "$LOGF" ] || return 1
+    [ -f "$LOGF" ] || die "--log: $LOGF не обычный файл"
+    [ -r "$LOGF" ] || die "--log: $LOGF не читается (нет прав)"
+    _real=$(readlink -f "$LOGF" 2>/dev/null) && [ -n "$_real" ] || die "лог не читаю: не вышло определить физический путь $LOGF"
+    _real=$(printf '%s' "$_real" | tr '[:upper:]' '[:lower:]')
+    _raw=$(printf '%s' "$LOGF" | tr '[:upper:]' '[:lower:]')
+    _hit=$(printf '%s' "$DENY" | deny_hit "$_real" "$_raw")
+    [ -z "$_hit" ] || die "лог закрыт правилом ${_hit%%"$TAB"*} из ${_hit#*"$TAB"}: читать его нельзя ни этой командой, ни другой"
+    return 0
+}
+
+# Жив ли процесс. kill -0 на отказ не отличает «нет такого» от «чужой» (код 1 в обоих), поэтому второй источник — ps;
+# зомби (завершился, родитель код не забрал) считаем завершённым.
+PS_OK=0
+[ -n "$(ps -o pid= -p $$ 2>/dev/null)" ] && PS_OK=1
+alive() {
+    if kill -0 "$1" 2>/dev/null; then
+        [ "$PS_OK" = 1 ] || return 0
+        case "$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')" in Z*) return 1 ;; esac
+        return 0
+    fi
+    [ "$PS_OK" = 1 ] && [ -n "$(ps -o pid= -p "$1" 2>/dev/null)" ]
+}
+
+# Время изменения файла: stat у GNU и BSD разный, берём тот, что сработал на «/».
+if stat -c %Y / >/dev/null 2>&1; then
+    mtime() { stat -c %Y "$1" 2>/dev/null; }
+else
+    mtime() { stat -f %m "$1" 2>/dev/null; }
+fi
+
+# Строка выдачи не длиннее LINE_MAX байт; недорезанный многобайтный знак iconv -c выбрасывает: выдача всегда валидный UTF-8.
+clip() { LC_ALL=C cut -b1-"$LINE_MAX" | { iconv -c -f UTF-8 -t UTF-8 2>/dev/null || cat; }; }
+
+FOUND=""
+HEAD=""
+
+show_tail() {
+    [ -n "$LOGF" ] || return 0
+    if [ ! -f "$LOGF" ]; then printf 'лога нет: %s\n' "$LOGF"; return 0; fi
+    log_ready || return 0
+    _n=$(wc -l < "$LOGF" | tr -d ' ')
+    if [ "$_n" -eq 0 ]; then printf 'лог пуст: %s\n' "$LOGF"; return 0; fi
+    _k=$TAIL_N; [ "$_n" -lt "$_k" ] && _k=$_n
+    printf 'хвост лога %s (последние %s из %s строк):\n' "$LOGF" "$_k" "$_n"
+    tail -n "$TAIL_N" "$LOGF" | clip | sed 's/^/  /'
+}
+
+finish() {
+    printf '%s. Ждали %s с.\n' "$HEAD" "$(elapsed)"
+    [ -n "$FOUND" ] && printf '  %s: %s\n' "${FOUND%%:*}" "$(printf '%s' "${FOUND#*:}" | clip)"
+    show_tail
+    exit "$1"
+}
+
+# Условие выполнено? Да — WHY («что случилось») и код 0.
+met() {
+    if [ -n "$FILE" ]; then
+        [ -s "$FILE" ] || return 1
+        WHY="файл появился — $FILE ($(wc -c < "$FILE" | tr -d ' ') байт)"
+    elif [ -n "$PID" ]; then
+        alive "$PID" && return 1
+        WHY="процесс $PID завершился; код выхода неизвестен: процесс не дочерний для этого вызова"
+    else
+        log_ready || return 1
+        FOUND=$(LC_ALL=C grep -a -n -m 1 -E -e "$MATCH" "$LOGF" 2>/dev/null) || { FOUND=""; return 1; }
+        [ -n "$FOUND" ] || return 1
+        WHY="в логе появилась строка — $LOGF"
+    fi
+    return 0
+}
+
+# Лог из аргументов проверяем до ожидания: закрытый путь — отказ сразу, а не после минут ожидания.
+[ -n "$LOGF" ] && { log_ready || true; }
+
+if [ -n "$PID" ] && ! alive "$PID"; then
+    [ "$PS_OK" = 1 ] || die "не вышло определить, жив ли процесс $PID: kill -0 отказал, а ps недоступен"
+    HEAD="готово: процесса $PID на момент вызова уже не было (завершился раньше или pid неверный); код выхода неизвестен"
+    finish 0
+fi
+
+DEADLINE=$((START + TIMEOUT))
+while :; do
+    if met; then HEAD="готово: $WHY"; finish 0; fi
+    _now=$(date +%s)
+    [ "$_now" -lt "$DEADLINE" ] || break
+    _s=$INTERVAL
+    [ $((DEADLINE - _now)) -lt "$_s" ] && _s=$((DEADLINE - _now))
+    sleep "$_s"
+done
+
+if [ -n "$FILE" ]; then
+    HEAD="таймаут: файл так и не появился или остался пустым — $FILE"
+elif [ -n "$PID" ]; then
+    HEAD="таймаут: процесс $PID не завершился"
+elif [ -f "$LOGF" ]; then
+    _m=$(mtime "$LOGF"); _age=""
+    [ -n "$_m" ] && _age=", последняя запись в лог $(( $(date +%s) - _m )) с назад"
+    HEAD="таймаут: в логе нет строки по шаблону «${MATCH}» — ${LOGF}${_age}"
+else
+    HEAD="таймаут: лога так и нет — $LOGF"
+fi
+HEAD="$HEAD. Условие не наступило; если оно ещё нужно, повтори вызов"
+finish 1
