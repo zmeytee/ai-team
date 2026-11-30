@@ -16,7 +16,7 @@
 Установка из локального клона внутри Kimi:
 
 ```
-/plugins install /полный/путь/team
+/plugins install https://github.com/zmeytee/team
 /reload
 ```
 
@@ -160,7 +160,7 @@ kimi app /полный/путь/к/проекту
 
 ## Подключить, обновить, отключить, удалить в Claude Code
 
-Репозиторий закрытый: нужен SSH-ключ с доступом к нему.
+Репозиторий публичный. Дополнительная авторизация для чтения и установки не нужна.
 
 ```
 claude plugin marketplace add git@github.com:zmeytee/team.git
