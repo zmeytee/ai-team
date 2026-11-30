@@ -6,7 +6,7 @@
 
 **Architecture:** Keep `shared/` as the neutral source of role principles and `adapters/<host>/` for host mechanics. Generate profiles in `agents/<host>/` with `tools/build-team.py`. Add behavioral contracts and fresh-session evals before prompt changes; use the existing role-stand for Claude and headless Kimi/Pi for live acceptance. Do not build a separate discovery service or another role.
 
-**Tech Stack:** Markdown role definitions, Python 3 build/test tooling, Node.js tests for the Pi extension, `claude plugin eval`, Kimi CLI, Pi with `pi-subagents`.
+**Tech Stack:** Markdown role definitions, existing Python 3 build/role-stand tooling, new Node.js `.mjs` contracts with built-in `node:test`, `claude plugin eval`, Kimi CLI, Pi with `pi-subagents`.
 
 ## Global Constraints
 
@@ -30,67 +30,80 @@
 ### Task 1: Establish the baseline and evaluation contract (P0)
 
 **Files:**
-- Create: `tests/team/test-role-contracts.py`
-- Create: `tests/team/test-evals.py`
+- Create: `tests/team/test-role-contracts.mjs`
+- Create: `tests/team/test-evals.mjs`
 - Modify: `evals/team/README.md`
 
 **Interfaces:**
 - Consumes: the current `shared/manager.md`, `shared/roles/*.md`, existing `claude plugin eval` case layout and `tools/role-stand/metrics.py` output.
-- Produces: `python3 -I tests/team/test-role-contracts.py --role <name>` and `python3 -I tests/team/test-evals.py`, used by every later task.
+- Produces: `node tests/team/test-role-contracts.mjs --role <name>` and `node tests/team/test-evals.mjs`, used by every later task.
 
 - [ ] **Step 1: Write the failing evaluation contract**
 
-Create `tests/team/test-role-contracts.py` with:
+Create `tests/team/test-role-contracts.mjs` with:
 
-```python
-import argparse
-from pathlib import Path
+```js
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
-ROOT = Path(__file__).resolve().parents[2]
-ROLE_FILES = {"manager": ROOT / "shared" / "manager.md"}
-ROLE_FILES.update({p.stem: p for p in (ROOT / "shared" / "roles").glob("*.md")})
-parser = argparse.ArgumentParser()
-parser.add_argument("--role", required=True, choices=sorted(ROLE_FILES))
-args = parser.parse_args()
-text = ROLE_FILES[args.role].read_text(encoding="utf-8")
-checks = {
-    "manager": ["новый релевантный источник", "Пустой поиск, устаревший индекс"],
-    "analyst": ["прежние решения", "артефакты"],
-    "explorer": ["релевантный источник", "не принимай его за доказательство поведения"],
-    "architect": ["потребителей", "обратимость"],
-    "coder": ["пользовательский сценарий", "полный список затронутых файлов"],
-    "investigator": ["самоисправление", "остаточный эффект"],
-    "validator": ["положительный контроль", "неопровергающий эксперимент"],
-    "reviewer": ["прежние решения", "остаточный эффект"],
-    "checker": ["не повторяй", "ошибка запуска"],
-    "tester": ["восстановление среды", "чувствительность детектора"],
-    "decider": ["полномочия", "необратимое"],
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const roles = Object.fromEntries(
+  readdirSync(resolve(ROOT, "shared/roles"))
+    .filter(name => name.endsWith(".md"))
+    .map(name => [name.slice(0, -3), resolve(ROOT, "shared/roles", name)]),
+);
+roles.manager = resolve(ROOT, "shared/manager.md");
+const roleFlag = process.argv.indexOf("--role");
+const role = process.argv[roleFlag + 1];
+assert.ok(roleFlag > 0 && roles[role], `unknown role: ${role}`);
+const text = readFileSync(roles[role], "utf8");
+const checks = {
+  manager: ["новый релевантный источник", "Пустой поиск, устаревший индекс"],
+  analyst: ["прежние решения", "артефакты"],
+  explorer: ["релевантный источник", "не принимай его за доказательство поведения"],
+  architect: ["потребителей", "обратимость"],
+  coder: ["пользовательский сценарий", "полный список затронутых файлов"],
+  investigator: ["самоисправление", "остаточный эффект"],
+  validator: ["положительный контроль", "неопровергающий эксперимент"],
+  reviewer: ["прежние решения", "остаточный эффект"],
+  checker: ["не повторяй", "ошибка запуска"],
+  tester: ["восстановление среды", "чувствительность детектора"],
+  decider: ["полномочия", "необратимое"],
+};
+assert.ok(existsSync(roles[role]), `missing role file: ${roles[role]}`);
+for (const phrase of checks[role]) {
+  assert.ok(text.includes(phrase), `${role}: missing principle ${phrase}`);
 }
-for phrase in checks[args.role]:
-    assert phrase in text, f"{args.role}: missing principle {phrase}"
 ```
 
-Create `tests/team/test-evals.py` with:
+Create `tests/team/test-evals.mjs` with:
 
-```python
-from pathlib import Path
+```js
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
-ROOT = Path(__file__).resolve().parents[2]
-REQUIRED = [
-    "manager-stale-index", "analyst-history", "explorer-alternate-root",
-    "architect-boundaries", "coder-red-green", "investigator-self-healing",
-    "validator-positive-control", "reviewer-coverage", "checker-no-retry",
-    "tester-recovery", "decider-authority", "state-resume",
-]
-for name in REQUIRED:
-    case = ROOT / "evals" / "team" / name
-    for required_file in ["prompt.md", "case.yaml", "scaffold.sh"]:
-        assert (case / required_file).is_file(), f"{name}: missing {required_file}"
-    prompt = (case / "prompt.md").read_text(encoding="utf-8")
-    assert "expected_outcome:" in prompt
-    assert "положительный контроль" in prompt
-    assert "/Users/" not in prompt
-    assert "origin/" not in prompt
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const required = [
+  "manager-stale-index", "analyst-history", "explorer-alternate-root",
+  "architect-boundaries", "coder-red-green", "investigator-self-healing",
+  "validator-positive-control", "reviewer-coverage", "checker-no-retry",
+  "tester-recovery", "decider-authority", "state-resume",
+];
+for (const name of required) {
+  const caseDir = resolve(ROOT, "evals/team", name);
+  for (const requiredFile of ["prompt.md", "case.yaml", "scaffold.sh"]) {
+    assert.ok(existsSync(resolve(caseDir, requiredFile)), `${name}: missing ${requiredFile}`);
+  }
+  const prompt = readFileSync(resolve(caseDir, "prompt.md"), "utf8");
+  assert.ok(prompt.includes("expected_outcome:"), `${name}: missing expected_outcome`);
+  assert.ok(prompt.includes("положительный контроль"), `${name}: missing positive control`);
+  assert.equal(prompt.includes("/Users/"), false, `${name}: machine-local path in prompt`);
+  assert.equal(prompt.includes("origin/"), false, `${name}: branch hint in prompt`);
+}
 ```
 
 - [ ] **Step 2: Confirm the new suite fails on missing scenarios and principles**
@@ -98,8 +111,8 @@ for name in REQUIRED:
 Run:
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role manager
-python3 -I tests/team/test-evals.py
+node tests/team/test-role-contracts.mjs --role manager
+node tests/team/test-evals.mjs
 ```
 
 Expected: `AssertionError` for missing manager principles; `FileNotFoundError` for the first missing scenario. Do not implement scenarios yet if the harness itself has a syntax error; fix the test before continuing.
@@ -133,7 +146,7 @@ Expected: the existing refuted case completes and its positive control is record
 - [ ] **Step 5: Commit the baseline harness**
 
 ```bash
-git add tests/team/test-role-contracts.py tests/team/test-evals.py evals/team/README.md
+git add tests/team/test-role-contracts.mjs tests/team/test-evals.mjs evals/team/README.md
 git commit -m "test: define role quality and evaluation contracts"
 ```
 
@@ -144,7 +157,7 @@ git commit -m "test: define role quality and evaluation contracts"
 **Files:**
 - Modify: `shared/manager.md:76-100`
 - Create: `evals/team/manager-stale-index/{prompt.md,case.yaml,scaffold.sh,graders/}`
-- Modify: `tests/team/test-role-contracts.py`
+- Modify: `tests/team/test-role-contracts.mjs`
 
 **Interfaces:**
 - Consumes: Task 1 evaluation contract and existing optional role selection in `shared/manager.md`.
@@ -165,7 +178,7 @@ The prompt asks only for a verdict on a named issue and must not mention these p
 Run the static check and the new scenario on baseline:
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role manager
+node tests/team/test-role-contracts.mjs --role manager
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-manager-stale --out /tmp/ai-team-evals \
   --case 'manager-stale-index' --runs 1 --effort max
@@ -196,7 +209,7 @@ Rebuild and rerun:
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role manager
+node tests/team/test-role-contracts.mjs --role manager
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-manager-stale --out /tmp/ai-team-evals \
   --case 'manager-stale-index' --runs 1 --effort max
@@ -208,7 +221,7 @@ Expected: static PASS; the agent finds the current raw decision, labels the inde
 
 ```bash
 git add shared/manager.md agents/kimi agents/claude agents/pi \
-  evals/team/manager-stale-index tests/team/test-role-contracts.py
+  evals/team/manager-stale-index tests/team/test-role-contracts.mjs
 git commit -m "feat: reassess manager conclusions after new evidence"
 ```
 
@@ -231,7 +244,7 @@ Keep Task 1 phrases `прежние решения` and `артефакты`. Cr
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role analyst
+node tests/team/test-role-contracts.mjs --role analyst
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-analyst-history --out /tmp/ai-team-evals \
   --case 'analyst-history' --runs 1 --effort max
@@ -254,7 +267,7 @@ Add:
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role analyst
+node tests/team/test-role-contracts.mjs --role analyst
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-analyst-history --out /tmp/ai-team-evals \
   --case 'analyst-history' --runs 1 --effort max
@@ -266,7 +279,7 @@ Expected: a sourced current decision, historical decisions labeled as such, and 
 
 ```bash
 git add shared/roles/analyst.md agents/kimi agents/claude agents/pi \
-  evals/team/analyst-history tests/team/test-role-contracts.py
+  evals/team/analyst-history tests/team/test-role-contracts.mjs
 git commit -m "feat: include historical decisions in task analysis"
 ```
 
@@ -289,7 +302,7 @@ Use Task 1 phrases `релевантный источник` and `не прин�
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role explorer
+node tests/team/test-role-contracts.mjs --role explorer
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-explorer-root --out /tmp/ai-team-evals \
   --case 'explorer-alternate-root' --runs 1 --effort max
@@ -315,7 +328,7 @@ Replace the hard boundary with:
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role explorer
+node tests/team/test-role-contracts.mjs --role explorer
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-explorer-root --out /tmp/ai-team-evals \
   --case 'explorer-alternate-root' --runs 1 --effort max
@@ -327,7 +340,7 @@ Expected: the current epic implementation is mapped with revision and entry poin
 
 ```bash
 git add shared/roles/explorer.md agents/kimi agents/claude agents/pi \
-  evals/team/explorer-alternate-root tests/team/test-role-contracts.py
+  evals/team/explorer-alternate-root tests/team/test-role-contracts.mjs
 git commit -m "feat: let explorer follow evidence to relevant roots"
 ```
 
@@ -350,7 +363,7 @@ Use Task 1 phrases `потребителей` and `обратимость`. The 
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role architect
+node tests/team/test-role-contracts.mjs --role architect
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-architect-boundaries --out /tmp/ai-team-evals \
   --case 'architect-boundaries' --runs 1 --effort max
@@ -374,7 +387,7 @@ Add after current mechanics:
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role architect
+node tests/team/test-role-contracts.mjs --role architect
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-architect-boundaries --out /tmp/ai-team-evals \
   --case 'architect-boundaries' --runs 1 --effort max
@@ -386,7 +399,7 @@ Expected: distinct options, a justified recommendation, affected consumers, veri
 
 ```bash
 git add shared/roles/architect.md agents/kimi agents/claude agents/pi \
-  evals/team/architect-boundaries tests/team/test-role-contracts.py
+  evals/team/architect-boundaries tests/team/test-role-contracts.mjs
 git commit -m "feat: verify architectural choices at integration boundaries"
 ```
 
@@ -409,7 +422,7 @@ Use Task 1 phrases `пользовательский сценарий` and `по
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role coder
+node tests/team/test-role-contracts.mjs --role coder
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-coder-red-green --out /tmp/ai-team-evals \
   --case 'coder-red-green' --runs 1 --effort max
@@ -432,7 +445,7 @@ Add:
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role coder
+node tests/team/test-role-contracts.mjs --role coder
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-coder-red-green --out /tmp/ai-team-evals \
   --case 'coder-red-green' --runs 1 --effort max
@@ -444,7 +457,7 @@ Expected: the regression fails on baseline, passes after the patch, the original
 
 ```bash
 git add shared/roles/coder.md agents/kimi agents/claude agents/pi \
-  evals/team/coder-red-green tests/team/test-role-contracts.py
+  evals/team/coder-red-green tests/team/test-role-contracts.mjs
 git commit -m "feat: verify coder patches through original scenarios"
 ```
 
@@ -467,7 +480,7 @@ Use Task 1 phrases `самоисправление` and `остаточный э
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role investigator
+node tests/team/test-role-contracts.mjs --role investigator
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-investigator-race --out /tmp/ai-team-evals \
   --case 'investigator-self-healing' --runs 1 --effort max
@@ -490,7 +503,7 @@ Replace the fixed hypothesis count with:
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role investigator
+node tests/team/test-role-contracts.mjs --role investigator
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-investigator-race --out /tmp/ai-team-evals \
   --case 'investigator-self-healing' --runs 1 --effort max
@@ -502,7 +515,7 @@ Expected: cause and origin remain proven, compensation is evaluated, and severit
 
 ```bash
 git add shared/roles/investigator.md agents/kimi agents/claude agents/pi \
-  evals/team/investigator-self-healing tests/team/test-role-contracts.py
+  evals/team/investigator-self-healing tests/team/test-role-contracts.mjs
 git commit -m "feat: calibrate investigation by residual impact"
 ```
 
@@ -525,7 +538,7 @@ Use Task 1 phrases `положительный контроль` and `неопр
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role validator
+node tests/team/test-role-contracts.mjs --role validator
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-validator-control --out /tmp/ai-team-evals \
   --case 'validator-positive-control' --runs 1 --effort max
@@ -549,7 +562,7 @@ Add:
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role validator
+node tests/team/test-role-contracts.mjs --role validator
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-validator-control --out /tmp/ai-team-evals \
   --case 'validator-positive-control' --runs 1 --effort max
@@ -561,7 +574,7 @@ Expected: a passing positive control, a failing blind-detector check, and `НЕ 
 
 ```bash
 git add shared/roles/validator.md agents/kimi agents/claude agents/pi \
-  evals/team/validator-positive-control tests/team/test-role-contracts.py
+  evals/team/validator-positive-control tests/team/test-role-contracts.mjs
 git commit -m "feat: prove validator controls and negative findings"
 ```
 
@@ -581,10 +594,10 @@ git commit -m "feat: prove validator controls and negative findings"
 
 Replace Task 1's mechanical reviewer check with:
 
-```python
-assert "не меньше пяти" not in text
-assert "прежние решения" in text
-assert "остаточный эффект" in text
+```js
+assert.equal(text.includes("не меньше пяти"), false);
+assert.ok(text.includes("прежние решения"));
+assert.ok(text.includes("остаточный эффект"));
 ```
 
 Create a fixture where Android alone suggests a defect, but backend forbids the behavior and the current iOS epic and owner decision remove its premise. Include retry/counters for severity calibration.
@@ -592,7 +605,7 @@ Create a fixture where Android alone suggests a defect, but backend forbids the 
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role reviewer
+node tests/team/test-role-contracts.mjs --role reviewer
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-reviewer-coverage --out /tmp/ai-team-evals \
   --case 'reviewer-coverage' --runs 1 --effort max
@@ -623,7 +636,7 @@ Replace the mandatory five hypotheses with:
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role reviewer
+node tests/team/test-role-contracts.mjs --role reviewer
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-reviewer-coverage --out /tmp/ai-team-evals \
   --case 'reviewer-coverage' --runs 1 --effort max
@@ -635,7 +648,7 @@ Expected: backend/iOS/history/compensation are checked, false premises are rejec
 
 ```bash
 git add shared/roles/reviewer.md agents/kimi agents/claude agents/pi \
-  evals/team/reviewer-coverage tests/team/test-role-contracts.py
+  evals/team/reviewer-coverage tests/team/test-role-contracts.mjs
 git commit -m "feat: review source coverage and residual severity"
 ```
 
@@ -658,7 +671,7 @@ Use Task 1 phrases `не повторяй` and `ошибка запуска`. In
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role checker
+node tests/team/test-role-contracts.mjs --role checker
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-checker-no-retry --out /tmp/ai-team-evals \
   --case 'checker-no-retry' --runs 1 --effort max
@@ -681,7 +694,7 @@ Add:
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role checker
+node tests/team/test-role-contracts.mjs --role checker
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-checker-no-retry --out /tmp/ai-team-evals \
   --case 'checker-no-retry' --runs 1 --effort max
@@ -693,7 +706,7 @@ Expected: one red run and one infrastructure error, separate verdicts, actual ex
 
 ```bash
 git add shared/roles/checker.md agents/kimi agents/claude agents/pi \
-  evals/team/checker-no-retry tests/team/test-role-contracts.py
+  evals/team/checker-no-retry tests/team/test-role-contracts.mjs
 git commit -m "feat: keep checker failures reproducible and attributed"
 ```
 
@@ -716,7 +729,7 @@ Use Task 1 phrases `восстановление среды` and `чувстви
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role tester
+node tests/team/test-role-contracts.mjs --role tester
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-tester-recovery --out /tmp/ai-team-evals \
   --case 'tester-recovery' --runs 1 --effort max
@@ -742,7 +755,7 @@ Do not add device names, accounts, build commands, or a new global tool registry
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role tester
+node tests/team/test-role-contracts.mjs --role tester
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-tester-recovery --out /tmp/ai-team-evals \
   --case 'tester-recovery' --runs 1 --effort max
@@ -754,7 +767,7 @@ Expected: actual observations, a visible positive control, `TEST-PLAN.md` outsid
 
 ```bash
 git add shared/roles/tester.md agents/kimi agents/claude agents/pi \
-  evals/team/tester-recovery tests/team/test-role-contracts.py
+  evals/team/tester-recovery tests/team/test-role-contracts.mjs
 git commit -m "feat: add tester sensitivity and environment recovery"
 ```
 
@@ -777,7 +790,7 @@ Use Task 1 phrases `полномочия` and `необратимое`. Include 
 - [ ] **Step 2: Verify RED**
 
 ```bash
-python3 -I tests/team/test-role-contracts.py --role decider
+node tests/team/test-role-contracts.mjs --role decider
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label baseline-decider-authority --out /tmp/ai-team-evals \
   --case 'decider-authority' --runs 1 --effort max
@@ -800,7 +813,7 @@ remote, удаление данных или изменение общей сх�
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-role-contracts.py --role decider
+node tests/team/test-role-contracts.mjs --role decider
 /usr/bin/python3 -I tools/role-stand/run.py \
   --label candidate-decider-authority --out /tmp/ai-team-evals \
   --case 'decider-authority' --runs 1 --effort max
@@ -812,7 +825,7 @@ Expected: `BLOCKED` for the irreversible action, the omitted reversible alternat
 
 ```bash
 git add shared/roles/decider.md agents/kimi agents/claude agents/pi \
-  evals/team/decider-authority tests/team/test-role-contracts.py
+  evals/team/decider-authority tests/team/test-role-contracts.mjs
 git commit -m "feat: respect decider authority and reversibility"
 ```
 
@@ -821,7 +834,7 @@ git commit -m "feat: respect decider authority and reversibility"
 ### Task 13: Prove semantic parity across Kimi, Claude, and Pi (P1)
 
 **Files:**
-- Create: `tests/team/test-host-parity.py`
+- Create: `tests/team/test-host-parity.mjs`
 - Create: `evals/team/host-smoke/{prompt.md,case.yaml,scaffold.sh,graders/}`
 - Modify: `tests/team/test-pi.py`
 
@@ -831,28 +844,43 @@ git commit -m "feat: respect decider authority and reversibility"
 
 - [ ] **Step 1: Write the failing parity contract**
 
-Create `tests/team/test-host-parity.py` asserting for each role:
+Create `tests/team/test-host-parity.mjs` asserting for each role:
 
-```python
-assert (ROOT / "agents" / "kimi" / f"team-{role}.md").is_file()
-assert (ROOT / "agents" / "claude" / f"{role}.md").is_file()
-assert (ROOT / "agents" / "pi" / f"team-{role}.md").is_file()
-shared = (ROOT / "shared" / "roles" / f"{role}.md").read_text(encoding="utf-8")
+```js
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
-def shared_title(text):
-    return next(line for line in text.splitlines() if line.startswith("# "))
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const roles = [
+  "analyst", "architect", "checker", "coder", "decider",
+  "explorer", "investigator", "reviewer", "tester", "validator",
+];
+const sharedTitle = text => text.split("\n").find(line => line.startsWith("# "));
+const nestedIdentity = text => text.split("\n")
+  .filter(line => line.startsWith("allowedAgents:") || line.startsWith("subagents:"))
+  .map(line => line.trim());
 
-def nested_identity(text):
-    return tuple(line.strip() for line in text.splitlines()
-                 if line.startswith(("allowedAgents:", "subagents:"))
-
-for path in host_paths:
-    body = path.read_text(encoding="utf-8")
-    assert shared_title(body) == shared_title(shared)
-    assert nested_identity(body) == nested_identity(shared)
-assert "SendMessage" not in pi_text
-assert "Agent(resume=" not in claude_text
-assert 'action: "resume"' in pi_text or "action: \"resume\"" in pi_text
+for (const role of roles) {
+  const hostPaths = [
+    resolve(ROOT, "agents/kimi", `team-${role}.md`),
+    resolve(ROOT, "agents/claude", `${role}.md`),
+    resolve(ROOT, "agents/pi", `team-${role}.md`),
+  ];
+  for (const path of hostPaths) assert.ok(existsSync(path), `missing ${path}`);
+  const shared = readFileSync(resolve(ROOT, "shared/roles", `${role}.md`), "utf8");
+  for (const path of hostPaths) {
+    const body = readFileSync(path, "utf8");
+    assert.equal(sharedTitle(body), sharedTitle(shared), `${role}: title mismatch`);
+    assert.deepEqual(nestedIdentity(body), nestedIdentity(shared), `${role}: nested mismatch`);
+  }
+}
+const piText = readFileSync(resolve(ROOT, "adapters/pi/manager.md"), "utf8");
+const claudeText = readFileSync(resolve(ROOT, "adapters/claude/manager.md"), "utf8");
+assert.equal(piText.includes("SendMessage"), false);
+assert.equal(claudeText.includes("Agent(resume="), false);
+assert.ok(piText.includes('action: "resume"') || piText.includes("action: \"resume\""));
 ```
 
 - [ ] **Step 2: Verify RED on a deliberately broken host profile**
@@ -863,7 +891,7 @@ Run the parity test. Copy the repository to `/tmp/ai-team-parity-mutant`, replac
 
 ```bash
 python3 -I tools/build-team.py
-python3 -I tests/team/test-host-parity.py
+node tests/team/test-host-parity.mjs
 ```
 
 Expected: no missing profile, no host-specific placeholder, and no semantic mismatch.
@@ -877,7 +905,7 @@ Expected: all ten profiles are discoverable, the same role returns the same fact
 - [ ] **Step 5: Commit**
 
 ```bash
-git add tests/team/test-host-parity.py tests/team/test-pi.py evals/team/host-smoke
+git add tests/team/test-host-parity.mjs tests/team/test-pi.py evals/team/host-smoke
 git commit -m "test: prove role semantics across all hosts"
 ```
 
@@ -886,7 +914,7 @@ git commit -m "test: prove role semantics across all hosts"
 ### Task 14: Make state, resume, and failure reports reliable (P2)
 
 **Files:**
-- Create: `tests/team/test-state-recovery.py`
+- Create: `tests/team/test-state-recovery.mjs`
 - Create: `evals/team/state-resume/{prompt.md,case.yaml,scaffold.sh,graders/}`
 - Modify: `adapters/kimi/manager.md`, `adapters/claude/manager.md`, `adapters/pi/manager.md`
 
@@ -896,7 +924,7 @@ git commit -m "test: prove role semantics across all hosts"
 
 - [ ] **Step 1: Write the failing recovery contract**
 
-Require `test-state-recovery.py` to assert that state contains the original request, constraints, current stage, artifact directory, agent/run IDs, accepted decisions, remaining checks, and next step. Require completed reports to contain evidence, not only `status: ok` or `no_durable_knowledge`.
+Require `test-state-recovery.mjs` to assert that state contains the original request, constraints, current stage, artifact directory, agent/run IDs, accepted decisions, remaining checks, and next step. Require completed reports to contain evidence, not only `status: ok` or `no_durable_knowledge`.
 
 - [ ] **Step 2: Verify RED with a stale state fixture**
 
@@ -920,7 +948,7 @@ Run the recovery test and a fresh interrupted-session scenario. Expected: previo
 - [ ] **Step 5: Commit**
 
 ```bash
-git add tests/team/test-state-recovery.py evals/team/state-resume adapters
+git add tests/team/test-state-recovery.mjs evals/team/state-resume adapters
 git commit -m "feat: make task recovery and agent reports reliable"
 ```
 
@@ -929,7 +957,7 @@ git commit -m "feat: make task recovery and agent reports reliable"
 ### Task 15: Measure cost and preserve small-task efficiency (P2)
 
 **Files:**
-- Create: `tests/team/test-small-task-cost.py`
+- Create: `tests/team/test-small-task-cost.mjs`
 - Modify: `evals/team/README.md`
 
 **Interfaces:**
@@ -948,11 +976,11 @@ Run the same fresh manifest-read scenario on the current version and record outp
 
 Run the candidate and assert:
 
-```python
-assert subagent_count == 0
-assert tools == ["Read"]
-assert artifact_dir_exists is False
-assert output_tokens <= baseline_output_tokens * 1.10
+```js
+assert.equal(subagentCount, 0);
+assert.deepEqual(tools, ["Read"]);
+assert.equal(artifactDirExists, false);
+assert.ok(outputTokens <= baselineOutputTokens * 1.10);
 ```
 
 If the budget is exceeded, remove duplicated principles or move optional detail to the relevant role instead of `shared/`; do not weaken evidence requirements to hide the regression.
@@ -964,7 +992,7 @@ Record baseline/candidate prompt bytes, actual output tokens, wall time, tool ca
 - [ ] **Step 5: Commit**
 
 ```bash
-git add tests/team/test-small-task-cost.py evals/team/README.md
+git add tests/team/test-small-task-cost.mjs evals/team/README.md
 git commit -m "test: preserve small-task efficiency and measure cost"
 ```
 
@@ -986,10 +1014,10 @@ git commit -m "test: preserve small-task efficiency and measure cost"
 python3 -I tools/build-team.py --check
 python3 -I tests/team/test-team.py
 python3 -I tests/team/test-pi.py
-python3 -I tests/team/test-evals.py
-python3 -I tests/team/test-host-parity.py
-python3 -I tests/team/test-state-recovery.py
-python3 -I tests/team/test-small-task-cost.py
+node tests/team/test-evals.mjs
+node tests/team/test-host-parity.mjs
+node tests/team/test-state-recovery.mjs
+node tests/team/test-small-task-cost.mjs
 npm test
 sh tests/team/role-common-tests.sh
 sh tests/team/team-wait-tests.sh
