@@ -1,0 +1,23 @@
+{
+  "name": "ai-team",
+  "version": "0.8.0",
+  "description": "Менеджер и десять team-специалистов для Pi, Claude Code и Kimi Code",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/pi/*.test.mjs"
+  },
+  "dependencies": {
+    "pi-subagents": "^0.90.0"
+  },
+  "pi": {
+    "extensions": [
+      "./adapters/pi/extension.mjs"
+    ]
+  },
+  "pi-subagents": {
+    "agents": [
+      "./agents/pi"
+    ]
+  }
+}

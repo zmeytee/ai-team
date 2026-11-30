@@ -1,4 +1,4 @@
-# team — команда ролей для Claude Code и Kimi Code
+# ai-team — команда ролей для Claude Code, Kimi Code и Pi
 
 Это единственный standalone-репозиторий ролей. Общие тексты находятся в `shared/`, различия хостов — в `adapters/<host>/`, а `.claude-plugin/plugin.json` и `kimi.plugin.json` находятся в одном корне. Отдельные репозитории `team-claude` и `team-kimi` не используются.
 
@@ -9,14 +9,14 @@
 - Обязательной делегации нет: менеджер сам решает, нужны ли специалисты, и выполняет общий и минимальный анализ.
 - В каждом рабочем дереве в каждый момент **один активный владелец записи кода**. Если назначен кодер, менеджер и другие специалисты код не правят; второй кодер в том же дереве не запускается даже для других файлов. Для параллельной реализации — отдельные worktree.
 - Архитектор может вызвать разведчика; кодер — проверяющего; отладчик — разведчика и фальсификатора; ревьюер — других ревьюеров по частям. Остальные вложенные роли закрыты. Ведущий агент всегда сводит результат сам.
-- `agents/claude/` и `agents/kimi/` содержат одни и те же правила из `shared/`; различаются только идентификаторы и механика хостов.
+- `agents/claude/`, `agents/kimi/` и `agents/pi/` содержат одни и те же правила из `shared/`; различаются только идентификаторы и механика хостов.
 
 ## Kimi Code
 
 Установка из локального клона внутри Kimi:
 
 ```
-/plugins install https://github.com/zmeytee/team
+/plugins install https://github.com/zmeytee/ai-team
 /reload
 ```
 
@@ -52,6 +52,26 @@ kimi app /полный/путь/к/проекту
 ```
 
 Каждый новый чат в нём автоматически использует `team-manager` и только `team-*`. Код, Git, сборки и тесты выполняются в открытом проекте. Уже открытые сессии не меняются — создай новый чат. Для возврата встроенного режима выполни `python3 -I tools/install-team-kimi.py --disable-default`.
+
+## Pi
+
+Установка из GitHub или локального клона:
+
+```bash
+pi install git:github.com/zmeytee/ai-team
+# или
+pi install /полный/путь/ai-team
+```
+
+`pi-subagents` объявлен в `dependencies` и устанавливается вместе с пакетом: отдельно собирать делегацию не нужно. После установки выполни `/reload` или открой новую Pi-сессию.
+
+Менеджер включён по умолчанию в родительской сессии и сам выбирает только `team-*` специалистов. На простой задаче сабагенты не нужны. Специалисты получают изолированный fresh-контекст, инструкции проекта и прежние правила вложенной делегации: архитектор → разведчик, кодер → проверяющий, отладчик → разведчик и фальсификатор, ревьюер → ревьюер. Для продолжения прежнего специалиста используется `subagent({action: "resume", id: "<run-id>", message: "..."})`.
+
+- `/team:off` — выключить менеджера в текущей сессии, оставив роли для явного вызова;
+- `/team:on` — включить менеджера снова;
+- `/team:status` — состояние и каталог журналов `~/.pi/agent/team/tasks/` вне проекта.
+
+Для разработки: `adapters/pi/extension.mjs` внедряет общий протокол менеджера только в родительскую сессию, `adapters/pi/roles/` описывает профили, `agents/pi/` — сгенерированные роли, `package.json` — Pi package manifest. `npm test` проверяет менеджера, дочернюю сессию и команды, `python3 -I tests/team/test-pi.py` — пакет, профили и nested-правила.
 
 ## Claude Code
 
@@ -163,11 +183,11 @@ kimi app /полный/путь/к/проекту
 Репозиторий публичный. Дополнительная авторизация для чтения и установки не нужна.
 
 ```
-claude plugin marketplace add git@github.com:zmeytee/team.git
+claude plugin marketplace add git@github.com:zmeytee/ai-team.git
 claude plugin install team@team
 ```
 
-- **Одной командой:** `claude plugin install team --marketplace zmeytee/team`.
+- **Одной командой:** `claude plugin install team --marketplace zmeytee/ai-team`.
 - **Только для одного проекта:** `claude plugin install team@team --scope local` из каталога проекта.
 - **Отключить и включить:** `claude plugin disable team@team` и `claude plugin enable team@team`. На один запуск, не трогая настройки: `claude --settings '{"enabledPlugins":{"team@team":false}}'`.
 - **Обновить:** `claude plugin marketplace update team`, затем `claude plugin update team@team`, затем перезапустить Claude Code.
@@ -195,7 +215,7 @@ claude plugin install team@team
 - `agents/kimi/` — сгенерированные глобальный `agent.md`, явный `team-manager.md` и десять специалистов; `agents/claude/` — сгенерированные роли Claude. Вручную их не править. После изменения общего ядра или адаптера: `python3 -I tools/build-team.py`; проверка без записи: `python3 -I tools/build-team.py --check`.
 - Статические проверки: `python3 -I tests/team/test-team.py`. Они проверяют состав ролей, отсутствие встроенных агентов в списке менеджера, журналы и отсутствие Claude-специфичной механики.
 - `adapters/claude/` — frontmatter ролей, `/team:on`, `team:role`, `SendMessage` и `team-wait/watch`. Из того же `shared/` генератор создаёт `agents/`, `skills/on/SKILL.md` и `skills/role/SKILL.md`.
-- `tools/build-team.py` — единая сборка обоих хостов; `--check` находит отсутствующие/устаревшие и неожиданные `.md` в сгенерированных каталогах. `tests/team/test-team.py` проверяет ядро и сгенерированные профили. Следующий адаптер для Codex добавлять только после появления возможности тестировать Codex.
+- `tools/build-team.py` — единая сборка Kimi, Claude и Pi; `--check` находит отсутствующие/устаревшие и неожиданные `.md` в сгенерированных каталогах. `tests/team/test-team.py` проверяет ядро и сгенерированные профили. Следующий адаптер для Codex добавлять только после появления возможности тестировать Codex.
 
 ## Для разработки Claude Code
 
@@ -210,11 +230,14 @@ claude plugin install team@team
 ```
 .claude-plugin/plugin.json          манифест Claude Code
 kimi.plugin.json                    манифест Kimi Code
+package.json                        манифест Pi и зависимость pi-subagents
 agents/claude/                      сгенерированные роли Claude
 agents/kimi/                        сгенерированные agent, team-manager и team-*
+agents/pi/                          сгенерированные роли Pi
 skills/on/SKILL.md  role/SKILL.md  role-common/SKILL.md  status/SKILL.md
 scripts/mode.sh
 bin/team-wait  team-watch
 shared/                             нейтральное ядро ролей и менеджера
 adapters/kimi/                      frontmatter и механика Kimi
+adapters/pi/                        менеджер, frontmatter и механика Pi
 ```

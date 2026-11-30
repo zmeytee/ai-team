@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Собирает профили Kimi и Claude из общего ядра team и хост-адаптеров."""
+"""Собирает профили Kimi, Claude и Pi из общего ядра team и хост-адаптеров."""
 import argparse
 import re
 import sys
@@ -14,6 +14,8 @@ OUTPUT = TEAM / "agents" / "kimi"
 CLAUDE_AGENTS_OUTPUT = TEAM / "agents" / "claude"
 CLAUDE_ON_OUTPUT = TEAM / "skills" / "on" / "SKILL.md"
 CLAUDE_ROLE_OUTPUT = TEAM / "skills" / "role" / "SKILL.md"
+PI_ADAPTER = TEAM / "adapters" / "pi"
+PI_OUTPUT = TEAM / "agents" / "pi"
 TOKEN = re.compile(r"\{\{[A-Z_]+\}\}")
 
 
@@ -72,6 +74,12 @@ def expected_files():
         read(CLAUDE_ADAPTER / "manager.md"), manager_core, report, claude_runtime,
     )
     result[CLAUDE_ROLE_OUTPUT] = read(CLAUDE_ADAPTER / "role-skill.md")
+
+    pi_runtime = read(PI_ADAPTER / "runtime.md")
+    for adapter_path in sorted((PI_ADAPTER / "roles").glob("*.md")):
+        core = read(SHARED / "roles" / adapter_path.name)
+        template = read(adapter_path)
+        result[PI_OUTPUT / ("team-" + adapter_path.name)] = render(template, core, report, pi_runtime)
     return result
 
 
