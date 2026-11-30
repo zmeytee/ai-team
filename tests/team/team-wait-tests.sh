@@ -57,7 +57,7 @@ allow() {    # allow <имя> <лог>: читается, метка видна 
 }
 mkbin() {    # mkbin <каталог> [исключить…]: ссылки на утилиты, которыми пользуется скрипт, без названных
     _d=$1; shift; mkdir -p "$_d"
-    for _c in date sleep grep sed tr cut iconv tail wc readlink dirname ps kill expr stat python3 jq cat head mkdir \
+    for _c in date sleep grep sed tr cut iconv tail wc readlink dirname ps kill expr stat node jq cat head mkdir \
               basename uname ls touch awk; do
         case " $* " in *" $_c "*) continue ;; esac
         _x=$(command -v "$_c" 2>/dev/null); [ -n "$_x" ] && [ -x "$_x" ] && ln -sf "$_x" "$_d/$_c"
@@ -273,25 +273,25 @@ runw --log "$T/proj/ok.log" --match CANARY --timeout 2
 expect "ссылка вместо settings.local.json проекта оборвана: отказ" 2 'лог не читаю: .*/linkproj/.claude/settings.local.json — ссылка, которая не ведёт на файл' 'CANARY'
 CWD=$T/work
 no_settings
-mkbin "$T/nojq" jq
+mkbin "$T/nojq" jq python3
 put_user "$(rules 'Read(//**/ok.log)')"
 runp "$T/nojq" --log "$T/proj/ok.log" --match CANARY --timeout 2
-expect "без jq (запасной разбор python3): правило действует, отказ" 2 'лог закрыт правилом Read\(//\*\*/ok.log\) из .*/cfg/settings.json' 'CANARY'
+expect "без jq (запасной разбор node): правило действует, отказ" 2 'лог закрыт правилом Read\(//\*\*/ok.log\) из .*/cfg/settings.json' 'CANARY'
 put_user "$(rules 'Read(//**/nothing.log)')"
 runp "$T/nojq" --log "$T/proj/ok.log" --match CANARY --timeout 3
 expect "  без jq, правило о другом файле: читается, метка видна (контроль)" 0 'CANARY' -
 put_user '{bad'
 runp "$T/nojq" --log "$T/proj/ok.log" --match CANARY --timeout 2
 expect "  без jq, битый JSON: отказ" 2 'лог не читаю: не вышло прочитать запреты' 'CANARY'
-mkbin "$T/notools" jq python3
+mkbin "$T/notools" jq python3 node
 put_user "$(rules 'Read(//**/nothing.log)')"
 runp "$T/notools" --log "$T/proj/ok.log" --match CANARY --timeout 2
-expect "нет ни jq, ни python3, файл настроек есть: лог не читаем" 2 'лог не читаю: не вышло прочитать запреты.*нет ни jq, ни python3' 'CANARY'
+expect "нет ни jq, ни node, файл настроек есть: лог не читаем" 2 'лог не читаю: не вышло прочитать запреты.*нет ни jq, ни node' 'CANARY'
 no_settings
 runp "$T/notools" --log "$T/proj/ok.log" --match CANARY --timeout 3
-expect "  нет ни jq, ни python3, но и файлов настроек нет: читать нечем запрещать — читается (контроль)" 0 'CANARY' -
+expect "  нет ни jq, ни node, но и файлов настроек нет: читать нечем запрещать — читается (контроль)" 0 'CANARY' -
 runp "$T/notools" --file "$T/proj/ok.log" --timeout 3
-expect "  --file не читает настройки вовсе: работает без jq и python3" 0 'готово: файл появился' -
+expect "  --file не читает настройки вовсе: работает без jq и node" 0 'готово: файл появился' -
 
 echo "=== D4. охрана чтения: прочее"
 canary "$T/proj/closed.log" "$HOME/cfgtilde/seen.log" "$HOME/.claude/seen2.log"

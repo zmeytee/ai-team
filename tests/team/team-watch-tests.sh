@@ -30,7 +30,7 @@ check() {   # check <имя> <условие: 0 — истина> [подроб�
     else FAIL=$((FAIL + 1)); printf 'FAIL  %s %s\n' "$1" "${3:-}"; fi
 }
 now_iso() { date -u +%Y-%m-%dT%H:%M:%S.000Z; }
-set_age() { python3 -I -c 'import os, sys, time; t = time.time() - float(sys.argv[2]); os.utime(sys.argv[1], (t, t))' "$1" "$2"; }
+set_age() { node -e 'const fs = require("node:fs"); const t = Date.now() / 1000 - Number(process.argv[2]); fs.utimesSync(process.argv[1], t, t)' "$1" "$2"; }
 rec_user()    { printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":"задание"}}\n' "$(now_iso)" >> "$1"; }
 rec_use()     { _i=${4:-}; [ -n "$_i" ] || _i='{"command":"sleep 100"}'
                 printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}]}}\n' "$(now_iso)" "$3" "$2" "$_i" >> "$1"; }
@@ -52,20 +52,21 @@ bg() {   # bg <файл вывода> <команда…> — в фоне; PID �
 running() { kill -0 "$1" 2>/dev/null && [ "$(ps -o stat= -p "$1" | tr -d ' ' | cut -c1)" != Z ]; echo $?; }
 mkbin() {    # mkbin <каталог> [исключить…]: ссылки на утилиты, которыми пользуется обёртка, без названных
     _d=$1; shift; mkdir -p "$_d"
-    for _c in sed cat python3 ls; do
+    for _c in sed cat node ls; do
         case " $* " in *" $_c "*) continue ;; esac
         _x=$(command -v "$_c" 2>/dev/null); [ -n "$_x" ] && [ -x "$_x" ] && ln -sf "$_x" "$_d/$_c"
     done
 }
 
-# Мутанты: в копии скрипта вырезано одно проверяемое свойство.
+# Мутанты: в копии JS-реализации вырезано одно проверяемое свойство.
 mutate() {   # mutate <имя> <sed-выражение>: копия в $T/mut/<имя>, ровно одна замена или ошибка
-    sed "$2" "$W" > "$T/mut/$1"
-    if cmp -s "$W" "$T/mut/$1"; then echo "ОШИБКА СТЕНДА: мутант $1 не отличается от оригинала"; exit 3; fi
+    sed "$2" "$W.mjs" > "$T/mut/$1.mjs"
+    if cmp -s "$W.mjs" "$T/mut/$1.mjs"; then echo "ОШИБКА СТЕНДА: мутант $1 не отличается от оригинала"; exit 3; fi
+    printf '#!/bin/sh\nexec node "%s" "$@"\n' "$T/mut/$1.mjs" > "$T/mut/$1"
+    chmod +x "$T/mut/$1"
 }
-mutate no-kids  's/for p in self\.tree\.descendants(self\.path)\]/for p in []]/'
-mutate no-grace 's/if self\.last >= kids_last or now - kids_last >= self\.grace:/if True:/'
-mutate no-utf8  "s/_stream\.reconfigure(encoding='utf-8', errors='replace')/pass/"
+mutate no-kids  's/this\.tree\.descendants(this\.path)/[]/'
+mutate no-grace 's/if (this\.last >= kidsLast || now - kidsLast >= Agent\.grace)/if (true)/'
 
 echo "=== A. синтаксис, справка, зависимости"
 echo "      (team-watch запускается под: $SHW)"
@@ -73,15 +74,9 @@ sh -n "$W"; check "sh -n team-watch" "$?"
 bash --posix -n "$W" 2>/dev/null; check "bash --posix -n team-watch" "$?"
 if command -v dash >/dev/null 2>&1; then dash -n "$W"; check "dash -n team-watch" "$?"; else echo "SKIP  dash не найден"; fi
 [ -x "$W" ]; check "файл исполняемый (по имени из PATH его иначе не вызвать)" "$?"
-sed -n "/^exec .*<<'PYEOF'/,/^PYEOF\$/p" "$W" | sed '1d;$d' > "$T/embedded.py"
-[ -s "$T/embedded.py" ]; check "встроенный Python извлечён из файла" "$?"
-python3 -I -c 'import ast, sys
-src = open(sys.argv[1], encoding="utf-8").read()
-try:
-    ast.parse(src, feature_version=(3, 7))
-except TypeError:
-    ast.parse(src)' "$T/embedded.py"
-check "встроенный Python разбирается по синтаксису 3.7 (ast.parse, feature_version=(3, 7))" "$?"
+[ -s "$W.mjs" ]; check "JS-реализация лежит рядом с обёрткой" "$?"
+node --check "$W.mjs"
+check "JS-реализация разбирается (node --check)" "$?"
 run "$W" -h;                               check "-h: код 0" "$([ $RC = 0 ]; echo $?)" "код $RC"
 check "  справка по-русски: «Беда», «--until-stall», «team-watch <цель>»" "$([ "$(match 'Беда — две вещи')" = 0 ] && [ "$(match 'until-stall')" = 0 ] && [ "$(match 'team-watch <цель>')" = 0 ]; echo $?)"
 check "  английского usage argparse нет" "$([ "$(match 'usage:|positional arguments|show this help')" != 0 ]; echo $?)"
@@ -89,15 +84,15 @@ run "$W" "a0000000000000000" --help;       check "--help после цели: т
 mkdir -p "$T/pbin"; ln -sf "$W" "$T/pbin/team-watch"
 OUT=$(PATH="$T/pbin:$PATH" team-watch -h 2>&1); RC=$?
 check "team-watch -h по имени через ссылку: справка читается из самого файла" "$([ $RC = 0 ] && [ "$(match 'Беда — две вещи')" = 0 ]; echo $?)"
-mkbin "$T/nopy" python3
-runp "$T/nopy" "$W" --help
-check "--help без python3: справка печатается, код 0" "$([ $RC = 0 ] && [ "$(match 'Беда — две вещи')" = 0 ]; echo $?)" "код $RC"
-runp "$T/nopy" "$W" a0000000000000000 --once
-check "нет python3: код 2, причина по-русски, ничего не ставит" "$([ $RC = 2 ] && [ "$(match '^team-watch: нужен python3 \(3\.7 и новее\)')" = 0 ] && [ "$(match 'ничего не ставит')" = 0 ]; echo $?)" "код $RC: $OUT"
-check "  (контроль) тот же вызов с python3 не жалуется на python3" "$( run "$W" a0000000000000000 --once; [ "$(match 'нужен python3')" != 0 ]; echo $?)"
-mkdir -p "$T/oldpy"; printf '#!/bin/sh\nexit 1\n' > "$T/oldpy/python3"; chmod +x "$T/oldpy/python3"
-runp "$T/oldpy:$T/nopy" "$W" a0000000000000000 --once
-check "python3 не запускается или старше 3.7: код 2, назван путь" "$([ $RC = 2 ] && [ "$(match 'python3 \(.*oldpy/python3\) не запускается или старше 3\.7')" = 0 ]; echo $?)" "код $RC: $OUT"
+mkbin "$T/nonode" node
+runp "$T/nonode" "$W" --help
+check "--help без node: справка печатается, код 0" "$([ $RC = 0 ] && [ "$(match 'Беда — две вещи')" = 0 ]; echo $?)" "код $RC"
+runp "$T/nonode" "$W" a0000000000000000 --once
+check "нет node: код 2, причина по-русски, ничего не ставит" "$([ $RC = 2 ] && [ "$(match '^team-watch: нужен node')" = 0 ] && [ "$(match 'ничего не ставит')" = 0 ]; echo $?)" "код $RC: $OUT"
+check "  (контроль) тот же вызов с node не жалуется на node" "$( run "$W" a0000000000000000 --once; [ "$(match 'нужен node')" != 0 ]; echo $?)"
+mkdir -p "$T/oldnode"; printf '#!/bin/sh\nexit 1\n' > "$T/oldnode/node"; chmod +x "$T/oldnode/node"
+runp "$T/oldnode:$T/nonode" "$W" a0000000000000000 --once
+check "node не запускается: код 2, назван путь" "$([ $RC = 2 ] && [ "$(match 'node \(.*oldnode/node\) не запускается')" = 0 ]; echo $?)" "код $RC: $OUT"
 
 echo "=== A2. разбор аргументов: ошибки по-русски, код 2"
 fresh a2; A=a2a2a2a2a2a2a2a21
@@ -304,8 +299,6 @@ if locale -a 2>/dev/null | grep -q -i -E '^en_US\.ISO.?8859-?1$'; then
     mkagent "$S" $A "кириллица" toolu_P 1; rec_use "$S/agent-$A.jsonl" Bash toolu_B1 '{"command":"сборка"}'; set_age "$S/agent-$A.jsonl" 1200
     OUT=$(LC_ALL=$LOC $SH_BIN $SH_ARGS "$W" "$S/agent-$A.jsonl" --once 2>&1); RC=$?
     check "локаль $LOC: --once печатает кириллицу, код 0" "$([ $RC = 0 ] && [ "$(match 'тишина агент кириллица: 20 мин без записей, последнее — ждёт Bash «сборка»')" = 0 ]; echo $?)" "код $RC: $OUT"
-    OUT=$(LC_ALL=$LOC $SH_BIN $SH_ARGS "$T/mut/no-utf8" "$S/agent-$A.jsonl" --once 2>&1); RC=$?
-    check "  (контроль) мутант без принудительного UTF-8 в этой локали падает" "$([ $RC != 0 ]; echo $?)" "код $RC: $OUT"
 else
     echo "SKIP  нет локали en_US.ISO8859-1: проверку кодировки вывода не провести"
 fi

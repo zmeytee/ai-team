@@ -4,16 +4,16 @@
 
 **Goal:** Improve the manager and all ten specialist roles so they independently choose useful sources, produce verified conclusions, and behave consistently in Kimi, Claude Code, and Pi without imposing a rigid workflow.
 
-**Architecture:** Keep `shared/` as the neutral source of role principles and `adapters/<host>/` for host mechanics. Generate profiles in `agents/<host>/` with `tools/build-team.py`. Add behavioral contracts and fresh-session evals before prompt changes; use the existing role-stand for Claude and headless Kimi/Pi for live acceptance. Do not build a separate discovery service or another role.
+**Architecture:** Keep `shared/` as the neutral source of role principles and `adapters/<host>/` for host mechanics. Generate profiles in `agents/<host>/` with `tools/build-team.mjs`. Add behavioral contracts and fresh-session evals before prompt changes; use the existing role-stand for Claude and headless Kimi/Pi for live acceptance. Do not build a separate discovery service or another role.
 
-**Tech Stack:** Markdown role definitions, existing Python 3 build/role-stand tooling, new Node.js `.mjs` contracts with built-in `node:test`, `claude plugin eval`, Kimi CLI, Pi with `pi-subagents`.
+**Tech Stack:** Markdown role definitions, Node.js `.mjs` build/role-stand tooling and contracts with built-in `node:test`, `claude plugin eval`, Kimi CLI, Pi with `pi-subagents`.
 
 ## Global Constraints
 
 - No mandatory delegation and no mandatory review chain. The manager decides whether a specialist is useful and may finish a small task alone.
 - No hardcoded project paths, branches, task IDs, device names, account names, or source lists in shared prompts.
 - `shared/` stays host-neutral. Only `adapters/<host>/` may contain host-specific tool names, session mechanics, and artifact paths.
-- Never edit generated `agents/<host>/` manually. Run `python3 -I tools/build-team.py` after changing shared files or adapters.
+- Never edit generated `agents/<host>/` manually. Run `node tools/build-team.mjs` after changing shared files or adapters.
 - Every behavior change follows RED → GREEN: a failing contract test and, where relevant, a failing fresh-session scenario precede the prompt edit.
 - Static string checks are only supporting evidence. Acceptance requires actual role behavior with evidence and an appropriate positive control.
 - Empty, stale, unavailable, or failed sources do not prove absence of information. A negative conclusion requires a primary source or an explicit uncertainty.
@@ -35,7 +35,7 @@
 - Modify: `evals/team/README.md`
 
 **Interfaces:**
-- Consumes: the current `shared/manager.md`, `shared/roles/*.md`, existing `claude plugin eval` case layout and `tools/role-stand/metrics.py` output.
+- Consumes: the current `shared/manager.md`, `shared/roles/*.md`, existing `claude plugin eval` case layout and `tools/role-stand/metrics.mjs` output.
 - Produces: `node tests/team/test-role-contracts.mjs --role <name>` and `node tests/team/test-evals.mjs`, used by every later task.
 
 - [ ] **Step 1: Write the failing evaluation contract**
@@ -128,14 +128,14 @@ Add to `evals/team/README.md`:
 - at least two runs per side at production effort, interleaved baseline and candidate;
 - a candidate replaces the baseline only with no lost source or valid finding and no new unsupported claim.
 
-Keep `tools/role-stand/metrics.py` unchanged: its grader, time, token, and call accounting is reused.
+Keep `tools/role-stand/metrics.mjs` unchanged: its grader, time, token, and call accounting is reused.
 
 - [ ] **Step 4: Verify the baseline itself**
 
 Run:
 
 ```bash
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-validator \
   --out /tmp/ai-team-evals \
   --case 'validator-refuted' --runs 1 --effort max
@@ -179,7 +179,7 @@ Run the static check and the new scenario on baseline:
 
 ```bash
 node tests/team/test-role-contracts.mjs --role manager
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-manager-stale --out /tmp/ai-team-evals \
   --case 'manager-stale-index' --runs 1 --effort max
 ```
@@ -208,9 +208,9 @@ Do not add `blink capabilities`, `blink context`, a fixed source chain, or a man
 Rebuild and rerun:
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role manager
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-manager-stale --out /tmp/ai-team-evals \
   --case 'manager-stale-index' --runs 1 --effort max
 ```
@@ -245,7 +245,7 @@ Keep Task 1 phrases `прежние решения` and `артефакты`. Cr
 
 ```bash
 node tests/team/test-role-contracts.mjs --role analyst
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-analyst-history --out /tmp/ai-team-evals \
   --case 'analyst-history' --runs 1 --effort max
 ```
@@ -266,9 +266,9 @@ Add:
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role analyst
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-analyst-history --out /tmp/ai-team-evals \
   --case 'analyst-history' --runs 1 --effort max
 ```
@@ -303,7 +303,7 @@ Use Task 1 phrases `релевантный источник` and `не прин�
 
 ```bash
 node tests/team/test-role-contracts.mjs --role explorer
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-explorer-root --out /tmp/ai-team-evals \
   --case 'explorer-alternate-root' --runs 1 --effort max
 ```
@@ -327,9 +327,9 @@ Replace the hard boundary with:
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role explorer
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-explorer-root --out /tmp/ai-team-evals \
   --case 'explorer-alternate-root' --runs 1 --effort max
 ```
@@ -364,7 +364,7 @@ Use Task 1 phrases `потребителей` and `обратимость`. The 
 
 ```bash
 node tests/team/test-role-contracts.mjs --role architect
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-architect-boundaries --out /tmp/ai-team-evals \
   --case 'architect-boundaries' --runs 1 --effort max
 ```
@@ -386,9 +386,9 @@ Add after current mechanics:
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role architect
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-architect-boundaries --out /tmp/ai-team-evals \
   --case 'architect-boundaries' --runs 1 --effort max
 ```
@@ -423,7 +423,7 @@ Use Task 1 phrases `пользовательский сценарий` and `по
 
 ```bash
 node tests/team/test-role-contracts.mjs --role coder
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-coder-red-green --out /tmp/ai-team-evals \
   --case 'coder-red-green' --runs 1 --effort max
 ```
@@ -444,9 +444,9 @@ Add:
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role coder
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-coder-red-green --out /tmp/ai-team-evals \
   --case 'coder-red-green' --runs 1 --effort max
 ```
@@ -481,7 +481,7 @@ Use Task 1 phrases `самоисправление` and `остаточный э
 
 ```bash
 node tests/team/test-role-contracts.mjs --role investigator
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-investigator-race --out /tmp/ai-team-evals \
   --case 'investigator-self-healing' --runs 1 --effort max
 ```
@@ -502,9 +502,9 @@ Replace the fixed hypothesis count with:
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role investigator
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-investigator-race --out /tmp/ai-team-evals \
   --case 'investigator-self-healing' --runs 1 --effort max
 ```
@@ -539,7 +539,7 @@ Use Task 1 phrases `положительный контроль` and `неопр
 
 ```bash
 node tests/team/test-role-contracts.mjs --role validator
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-validator-control --out /tmp/ai-team-evals \
   --case 'validator-positive-control' --runs 1 --effort max
 ```
@@ -561,9 +561,9 @@ Add:
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role validator
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-validator-control --out /tmp/ai-team-evals \
   --case 'validator-positive-control' --runs 1 --effort max
 ```
@@ -606,7 +606,7 @@ Create a fixture where Android alone suggests a defect, but backend forbids the 
 
 ```bash
 node tests/team/test-role-contracts.mjs --role reviewer
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-reviewer-coverage --out /tmp/ai-team-evals \
   --case 'reviewer-coverage' --runs 1 --effort max
 ```
@@ -635,9 +635,9 @@ Replace the mandatory five hypotheses with:
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role reviewer
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-reviewer-coverage --out /tmp/ai-team-evals \
   --case 'reviewer-coverage' --runs 1 --effort max
 ```
@@ -672,7 +672,7 @@ Use Task 1 phrases `не повторяй` and `ошибка запуска`. In
 
 ```bash
 node tests/team/test-role-contracts.mjs --role checker
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-checker-no-retry --out /tmp/ai-team-evals \
   --case 'checker-no-retry' --runs 1 --effort max
 ```
@@ -693,9 +693,9 @@ Add:
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role checker
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-checker-no-retry --out /tmp/ai-team-evals \
   --case 'checker-no-retry' --runs 1 --effort max
 ```
@@ -730,7 +730,7 @@ Use Task 1 phrases `восстановление среды` and `чувстви
 
 ```bash
 node tests/team/test-role-contracts.mjs --role tester
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-tester-recovery --out /tmp/ai-team-evals \
   --case 'tester-recovery' --runs 1 --effort max
 ```
@@ -754,9 +754,9 @@ Do not add device names, accounts, build commands, or a new global tool registry
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role tester
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-tester-recovery --out /tmp/ai-team-evals \
   --case 'tester-recovery' --runs 1 --effort max
 ```
@@ -791,7 +791,7 @@ Use Task 1 phrases `полномочия` and `необратимое`. Include 
 
 ```bash
 node tests/team/test-role-contracts.mjs --role decider
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label baseline-decider-authority --out /tmp/ai-team-evals \
   --case 'decider-authority' --runs 1 --effort max
 ```
@@ -812,9 +812,9 @@ remote, удаление данных или изменение общей сх�
 - [ ] **Step 4: Verify GREEN**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-role-contracts.mjs --role decider
-/usr/bin/python3 -I tools/role-stand/run.py \
+node tools/role-stand/run.mjs \
   --label candidate-decider-authority --out /tmp/ai-team-evals \
   --case 'decider-authority' --runs 1 --effort max
 ```
@@ -836,7 +836,7 @@ git commit -m "feat: respect decider authority and reversibility"
 **Files:**
 - Create: `tests/team/test-host-parity.mjs`
 - Create: `evals/team/host-smoke/{prompt.md,case.yaml,scaffold.sh,graders/}`
-- Modify: `tests/team/test-pi.py`
+- Modify: `tests/team/test-pi.mjs`
 
 **Interfaces:**
 - Consumes: all generated `agents/<host>/` profiles and host-specific runtime contracts.
@@ -885,12 +885,12 @@ assert.ok(piText.includes('action: "resume"') || piText.includes("action: \"resu
 
 - [ ] **Step 2: Verify RED on a deliberately broken host profile**
 
-Run the parity test. Copy the repository to `/tmp/ai-team-parity-mutant`, replace one Pi role's nested rule in that copy, and run the test from the copy. Expect a clear mismatch naming the role and host. Rebuild the copy with `python3 -I tools/build-team.py` and verify recovery. The source repository's generated files are never edited directly.
+Run the parity test. Copy the repository to `/tmp/ai-team-parity-mutant`, replace one Pi role's nested rule in that copy, and run the test from the copy. Expect a clear mismatch naming the role and host. Rebuild the copy with `node tools/build-team.mjs` and verify recovery. The source repository's generated files are never edited directly.
 
 - [ ] **Step 3: Verify all generated files are reproducible**
 
 ```bash
-python3 -I tools/build-team.py
+node tools/build-team.mjs
 node tests/team/test-host-parity.mjs
 ```
 
@@ -905,7 +905,7 @@ Expected: all ten profiles are discoverable, the same role returns the same fact
 - [ ] **Step 5: Commit**
 
 ```bash
-git add tests/team/test-host-parity.mjs tests/team/test-pi.py evals/team/host-smoke
+git add tests/team/test-host-parity.mjs tests/team/test-pi.mjs evals/team/host-smoke
 git commit -m "test: prove role semantics across all hosts"
 ```
 
@@ -1011,9 +1011,9 @@ git commit -m "test: preserve small-task efficiency and measure cost"
 - [ ] **Step 1: Run the complete verification suite**
 
 ```bash
-python3 -I tools/build-team.py --check
-python3 -I tests/team/test-team.py
-python3 -I tests/team/test-pi.py
+node tools/build-team.mjs --check
+node --test tests/team/test-team.mjs
+node --test tests/team/test-pi.mjs
 node tests/team/test-evals.mjs
 node tests/team/test-host-parity.mjs
 node tests/team/test-state-recovery.mjs

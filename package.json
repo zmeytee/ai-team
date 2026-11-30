@@ -1,11 +1,16 @@
 {
   "name": "ai-team",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Менеджер и десять team-специалистов для Pi, Claude Code и Kimi Code",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/pi/*.test.mjs"
+    "build": "node tools/build-team.mjs",
+    "check:generated": "node tools/build-team.mjs --check",
+    "install:kimi": "node tools/install-team-kimi.mjs",
+    "test": "node --test tests/pi/*.test.mjs tests/team/test-*.mjs",
+    "test:shell": "sh tests/team/role-common-tests.sh && sh tests/team/team-wait-tests.sh && sh tests/team/team-watch-tests.sh",
+    "check": "npm run check:generated && npm test && npm run test:shell"
   },
   "dependencies": {
     "pi-subagents": "^0.90.0"
