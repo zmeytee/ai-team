@@ -1,6 +1,6 @@
 {
   "name": "team",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Команда из десяти специалистов и основной team-manager для Kimi Code. Новые сессии по умолчанию используют менеджера и только team-*; встроенный режим возвращается через install-team-kimi.mjs --disable-default.",
   "agents": "./agents/kimi/"
 }

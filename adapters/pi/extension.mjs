@@ -10,11 +10,4 @@ export default function register(pi) {
   pi.on("before_agent_start", (event) => {
     event.systemPromptOptions.sections["team-manager"] = managerPrompt;
   });
-
-  pi.registerCommand("team:status", {
-    description: "Показать состояние team-manager и каталог журналов",
-    handler: async (_args, ctx) => {
-      ctx.ui.notify("team-manager включён. Журналы: ~/.pi/agent/team/tasks/.", "info");
-    },
-  });
 }

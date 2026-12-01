@@ -6,25 +6,17 @@ const extensionPath = new URL("../../adapters/pi/extension.mjs", import.meta.url
 async function load() {
   const { default: register } = await import(extensionPath);
   const handlers = new Map();
-  const commands = new Map();
-  const notifications = [];
+  const commands = [];
   const pi = {
     on(name, handler) {
       handlers.set(name, handler);
     },
-    registerCommand(name, definition) {
-      commands.set(name, definition);
-    },
-  };
-  const ctx = {
-    ui: {
-      notify(message, level) {
-        notifications.push({ message, level });
-      },
+    registerCommand(name) {
+      commands.push(name);
     },
   };
   register(pi);
-  return { handlers, commands, notifications, ctx };
+  return { handlers, commands };
 }
 
 function event() {
@@ -61,15 +53,10 @@ test("дочерняя Pi-сессия не получает ни промпт, 
   const current = event();
   await handlers.get("before_agent_start")?.(current, {});
   assert.deepEqual(current.systemPromptOptions.sections, { existing: "keep me" });
-  assert.equal(commands.size, 0);
+  assert.deepEqual(commands, []);
 });
 
-test("team:status показывает активного менеджера, переключателей нет", async () => {
-  const { handlers, commands, notifications, ctx } = await load();
-  assert.deepEqual([...commands.keys()], ["team:status"]);
-  await commands.get("team:status").handler("", ctx);
-  assert.match(notifications.at(-1).message, /team-manager включён.*~\/\.pi\/agent\/team\/tasks\//);
-  const current = event();
-  await handlers.get("before_agent_start")(current, {});
-  assert.match(current.systemPromptOptions.sections["team-manager"], /Общий протокол менеджера команды/);
+test("ai-team не регистрирует команд в основной Pi-сессии", async () => {
+  const { commands } = await load();
+  assert.deepEqual(commands, []);
 });

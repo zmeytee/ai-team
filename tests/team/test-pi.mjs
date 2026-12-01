@@ -74,5 +74,4 @@ test("Pi package and generated profiles preserve the complete contract", () => {
   const extension = read(extensionPath);
   assert.ok(extension.includes("systemPromptOptions.sections"));
   assert.ok(extension.includes("PI_SUBAGENT_CHILD"));
-  assert.ok(extension.includes('"team:status"'));
 });

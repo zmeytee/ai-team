@@ -1,6 +1,6 @@
 {
   "name": "ai-team",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Менеджер и десять team-специалистов для Pi, Claude Code и Kimi Code",
   "private": true,
   "type": "module",
