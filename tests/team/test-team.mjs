@@ -125,6 +125,7 @@ test("manifests and generated agent sets are correct", () => {
 
   const sharedCoder = read(resolve(TEAM, "shared/roles/coder.md"));
   check("кодер: не работает параллельно с другим исполнителем", sharedCoder.includes("Если код уже правит другой исполнитель"));
+  assert.doesNotMatch(sharedCoder, /параллельно другой исполнитель может работать рядом/, "кодер противоречит правилу одного писателя");
   for (const role of ["architect", "coder", "investigator", "reviewer"]) {
     const sharedRole = read(resolve(TEAM, "shared/roles", `${role}.md`));
     check(`${role}: правила вложенной делегации в общем ядре`, sharedRole.includes("## Вложенная делегация"));
@@ -160,6 +161,7 @@ test("manifests and generated agent sets are correct", () => {
   const claudeOn = read(resolve(TEAM, "skills/on/SKILL.md"));
   check("Claude on: использует общее ядро менеджера", claudeOn.includes("Обязательной делегации нет"));
   check("оба менеджера: один владелец записи", manager.includes("только один активный владелец записи кода") && claudeOn.includes("только один активный владелец записи кода"));
+  assert.doesNotMatch(claudeOn, /параллельные — только на непересекающихся файлах/, "Claude не должен разрешать двух кодеров в одном дереве");
   check("Claude on: содержит team-идентификаторы", claudeOn.includes("`team:reviewer`") && claudeOn.includes("`team:explorer`"));
   check("Claude on: использует SendMessage", claudeOn.includes("SendMessage"));
   check("Claude on: использует Claude plugin data", claudeOn.includes("${CLAUDE_PLUGIN_DATA}"));

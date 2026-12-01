@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import test from "node:test";
 
 const extensionPath = new URL("../../adapters/pi/extension.mjs", import.meta.url);
@@ -36,11 +35,7 @@ function event() {
   };
 }
 
-test("manager внедряется через structured sections без замены system prompt", async (t) => {
-  if (!existsSync(extensionPath)) {
-    assert.fail("adapters/pi/extension.mjs отсутствует");
-    return;
-  }
+test("загруженный плагин внедряет менеджера в каждый ход родителя без замены system prompt", async () => {
   const { handlers } = await load();
   const current = event();
   const result = await handlers.get("before_agent_start")(current, {});
@@ -50,40 +45,31 @@ test("manager внедряется через structured sections без зам�
   assert.match(sections["team-manager"], /subagent/);
   assert.match(sections["team-manager"], /~\/\.pi\/agent\/team\/tasks\//);
   assert.equal(result?.systemPrompt, undefined);
-  const first = sections["team-manager"];
-  await handlers.get("before_agent_start")(current, {});
-  assert.equal(current.systemPromptOptions.sections["team-manager"], first);
+  const next = event();
+  await handlers.get("before_agent_start")(next, {});
+  assert.deepEqual(next.systemPromptOptions.sections, sections);
 });
 
-test("manager не внедряется в дочернюю Pi-сессию", async (t) => {
-  if (!existsSync(extensionPath)) {
-    assert.fail("adapters/pi/extension.mjs отсутствует");
-    return;
-  }
+test("дочерняя Pi-сессия не получает ни промпт, ни команды менеджера", async (t) => {
+  const previous = process.env.PI_SUBAGENT_CHILD;
   process.env.PI_SUBAGENT_CHILD = "1";
-  t.after(() => delete process.env.PI_SUBAGENT_CHILD);
-  const { handlers } = await load();
+  t.after(() => {
+    if (previous === undefined) delete process.env.PI_SUBAGENT_CHILD;
+    else process.env.PI_SUBAGENT_CHILD = previous;
+  });
+  const { handlers, commands } = await load();
+  const current = event();
+  await handlers.get("before_agent_start")?.(current, {});
+  assert.deepEqual(current.systemPromptOptions.sections, { existing: "keep me" });
+  assert.equal(commands.size, 0);
+});
+
+test("team:status показывает активного менеджера, переключателей нет", async () => {
+  const { handlers, commands, notifications, ctx } = await load();
+  assert.deepEqual([...commands.keys()], ["team:status"]);
+  await commands.get("team:status").handler("", ctx);
+  assert.match(notifications.at(-1).message, /team-manager включён.*~\/\.pi\/agent\/team\/tasks\//);
   const current = event();
   await handlers.get("before_agent_start")(current, {});
-  assert.equal(current.systemPromptOptions.sections["team-manager"], undefined);
-});
-
-test("team:off отключает manager только до следующего team:on", async (t) => {
-  if (!existsSync(extensionPath)) {
-    assert.fail("adapters/pi/extension.mjs отсутствует");
-    return;
-  }
-  const { handlers, commands, notifications, ctx } = await load();
-  await commands.get("team:off").handler("", ctx);
-  const disabled = event();
-  await handlers.get("before_agent_start")(disabled, {});
-  assert.equal(disabled.systemPromptOptions.sections["team-manager"], undefined);
-  await commands.get("team:status").handler("", ctx);
-  assert.match(notifications.at(-1).message, /выключен/);
-  await commands.get("team:on").handler("", ctx);
-  const enabled = event();
-  await handlers.get("before_agent_start")(enabled, {});
-  assert.match(enabled.systemPromptOptions.sections["team-manager"], /Общий протокол менеджера команды/);
-  await commands.get("team:status").handler("", ctx);
-  assert.match(notifications.at(-1).message, /включён/);
+  assert.match(current.systemPromptOptions.sections["team-manager"], /Общий протокол менеджера команды/);
 });
