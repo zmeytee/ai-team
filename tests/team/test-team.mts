@@ -9,32 +9,33 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const TEAM = resolve(ROOT);
 const AGENTS = resolve(TEAM, "agents/kimi");
 const ROLES = ["analyst", "architect", "checker", "coder", "decider", "explorer", "investigator", "reviewer", "tester", "validator"];
-const read = path => readFileSync(path, "utf8");
+const read = (path: string) => readFileSync(path, "utf8");
 
-function check(label, condition) {
+function check(label: string, condition: unknown): void {
   assert.ok(condition, label);
 }
 
-function frontmatter(text) {
+function frontmatter(text: string): string {
   check("файл начинается с frontmatter", text.startsWith("---\n"));
   return text.split("---", 2)[1];
 }
 
 test("generator and both host layouts are current", () => {
-  const result = spawnSync(process.execPath, [resolve(ROOT, "tools/build-team.mjs"), "--check"], {
+  const result = spawnSync(process.execPath, [resolve(ROOT, "tools/build-team.mts"), "--check"], {
     cwd: ROOT,
     encoding: "utf8",
   });
   check("генератор --check: сгенерированные файлы актуальны", result.status === 0);
 });
 
-test("generator rejects unexpected markdown in generated directories", () => {
+test("generator reports stale and unexpected generated markdown", (t) => {
   const temp = spawnSync("mktemp", ["-d"], { encoding: "utf8" }).stdout.trim();
+  t.after(() => { spawnSync("rm", ["-rf", temp]); });
   const tempTeam = temp;
-  const tempBuild = resolve(temp, "tools/build-team.mjs");
+  const tempBuild = resolve(temp, "tools/build-team.mts");
   mkdirSync(resolve(temp, "tools"), { recursive: true });
   cpSync(TEAM, tempTeam, { recursive: true });
-  cpSync(resolve(ROOT, "tools/build-team.mjs"), tempBuild);
+  cpSync(resolve(ROOT, "tools/build-team.mts"), tempBuild);
   const unexpected = [
     "agents/claude/obsolete.md",
     "agents/kimi/obsolete.md",
@@ -42,15 +43,17 @@ test("generator rejects unexpected markdown in generated directories", () => {
     "skills/role/obsolete.md",
   ];
   for (const relative of unexpected) writeFileSync(resolve(temp, relative), "obsolete\n");
+  const stale = "agents/kimi/team-manager.md";
+  writeFileSync(resolve(temp, stale), "stale\n");
   const result = spawnSync(process.execPath, [tempBuild, "--check"], { cwd: temp, encoding: "utf8" });
-  check("генератор --check: отклоняет неожиданные .md", result.status === 1);
+  check("генератор --check: отклоняет устаревшие и неожиданные .md", result.status === 1);
+  check("генератор --check: называет устаревший путь", result.stdout.includes(`OUTDATED ${stale}`));
   for (const relative of unexpected) check(`генератор --check: сообщает ${relative}`, result.stdout.includes(`UNEXPECTED ${relative}`));
-  spawnSync("rm", ["-rf", temp]);
 });
 
 test("manifests and generated agent sets are correct", () => {
-  const kimiManifest = JSON.parse(read(resolve(TEAM, "kimi.plugin.json")));
-  const claudeManifest = JSON.parse(read(resolve(TEAM, ".claude-plugin/plugin.json")));
+  const kimiManifest: { name: string; version: string; agents: string } = JSON.parse(read(resolve(TEAM, "kimi.plugin.json")));
+  const claudeManifest: { version: string; agents: string[] } = JSON.parse(read(resolve(TEAM, ".claude-plugin/plugin.json")));
   check("манифест Kimi называется team", kimiManifest.name === "team");
   check("версии манифестов Kimi и Claude совпадают", kimiManifest.version === claudeManifest.version);
   check("Kimi читает только сгенерированный каталог", kimiManifest.agents === "./agents/kimi/");
@@ -68,12 +71,13 @@ test("manifests and generated agent sets are correct", () => {
     const text = read(path);
     const meta = frontmatter(text);
     check(`${role}: имя team-${role}`, meta.includes(`name: team-${role}\n`));
-    const expectedSubagents = {
+    const nested: Partial<Record<string, string>> = {
       architect: "[team-explorer]",
       coder: "[team-checker]",
       investigator: "[team-explorer, team-validator]",
       reviewer: "[team-reviewer]",
-    }[role] || "[]";
+    };
+    const expectedSubagents = nested[role] || "[]";
     check(`${role}: разрешённые вложенные роли ${expectedSubagents}`, meta.includes(`subagents: ${expectedSubagents}`));
     if (expectedSubagents !== "[]") check(`${role}: есть Agent для вложенной делегации`, meta.includes("Agent,"));
     check(`${role}: обычная сессия не вызывает автоматически`, meta.includes("в обычной сессии автоматически не вызывать"));

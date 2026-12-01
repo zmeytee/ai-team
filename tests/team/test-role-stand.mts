@@ -1,22 +1,22 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { casesSha, caseLimits, copyRaw, launchLimitMin, stagePlugin, treeSha } from '../../tools/role-stand/run.mjs';
+import { casesSha, caseLimits, copyRaw, launchLimitMin, stagePlugin, treeSha } from '../../tools/role-stand/run.mts';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const script = path.join(repo, 'tools/role-stand/run.mjs');
+const script = path.join(repo, 'tools/role-stand/run.mts');
 
-function fixture(t, prefix = 'team-run-test-') {
+function fixture(t: TestContext, prefix = 'team-run-test-'): string {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     return root;
 }
 
-function write(file, content) {
+function write(file: string, content: unknown): void {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
 }
@@ -95,9 +95,9 @@ test('copy_raw сохраняет trace и транскрипты без нас�
 
 test('run работает из корня репозитория с eval-командой без Claude и модели', t => {
     const root = fixture(t);
-    const fake = path.join(root, 'fake-eval.mjs');
+    const fake = path.join(root, 'fake-eval.mts');
     const argsOut = path.join(root, 'args.json');
-    write(fake, `import fs from 'node:fs';\nconst args = process.argv.slice(2);\nfs.writeFileSync(process.env.FAKE_EVAL_ARGS, JSON.stringify(args));\nconst out = args[args.indexOf('--output-dir') + 1];\nfs.mkdirSync(out, { recursive: true });\nfs.writeFileSync(out + '/aggregate-result.json', JSON.stringify({ claudeVersion: 'fake', durationSeconds: 0.1, aggregates: {}, cases: [{ name: 'smoke-investigator', arms: { team: [{ score: 1, durationSeconds: 0.1, graders: [] }] } }] }));\nconsole.log('fake eval done');\n`);
+    write(fake, `import fs from 'node:fs';\nconst args: string[] = process.argv.slice(2);\nfs.writeFileSync(process.env.FAKE_EVAL_ARGS!, JSON.stringify(args));\nconst out = args[args.indexOf('--output-dir') + 1];\nfs.mkdirSync(out, { recursive: true });\nfs.writeFileSync(out + '/aggregate-result.json', JSON.stringify({ claudeVersion: 'fake', durationSeconds: 0.1, aggregates: {}, cases: [{ name: 'smoke-investigator', arms: { team: [{ score: 1, durationSeconds: 0.1, graders: [] }] } }] }));\nconsole.log('fake eval done');\n`);
     const out = path.join(root, 'out');
     const result = spawnSync(process.execPath, [script, '--label', 'fake', '--out', out, '--case', 'smoke-investigator', '--runs', '1', '--timeout-min', '1', '--eval-cmd', `${process.execPath} ${fake}`], {
         cwd: repo,

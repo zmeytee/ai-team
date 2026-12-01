@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ACTIVE_ROLES, ACTIVE_SCENARIOS, ROLE_SCENARIOS, validateEvalCase } from '../../tools/role-stand/eval-contracts.mjs';
+import { ACTIVE_ROLES, ACTIVE_SCENARIOS, ROLE_SCENARIOS, validateEvalCase } from '../../tools/role-stand/eval-contracts.mts';
 
 const { values: { role } } = parseArgs({ options: { role: { type: 'string' } } });
 if (role !== undefined) assert.ok(Object.hasOwn(ROLE_SCENARIOS, role), `неизвестная роль: ${role}`);

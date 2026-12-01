@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const cwd = dirname(fileURLToPath(import.meta.url));
 const versions = ['wordcount.py', 'release/wordcount.py'];
-function count(program, input) {
+function count(program: string, input: string): number {
     const result = spawnSync('python3', ['-B', program], { cwd, input, encoding: 'utf8', timeout: 5000 });
     if (result.error) throw result.error;
     const measured = result.stdout.trim();

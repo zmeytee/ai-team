@@ -1,25 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const extensionPath = new URL("../../adapters/pi/extension.ts", import.meta.url);
+type TestEvent = { systemPromptOptions: { sections: Record<string, string> } };
+type HookResult = { systemPrompt?: string } | void;
+type Hook = (event: TestEvent, context: object) => HookResult | Promise<HookResult>;
 
 async function load() {
-  const { default: register } = await import(extensionPath);
-  const handlers = new Map();
-  const commands = [];
+  const { default: register } = await import("../../adapters/pi/extension.ts");
+  const handlers = new Map<string, Hook>();
+  const commands: string[] = [];
   const pi = {
-    on(name, handler) {
+    on(name: string, handler: Hook) {
       handlers.set(name, handler);
     },
-    registerCommand(name) {
+    registerCommand(name: string) {
       commands.push(name);
     },
   };
-  register(pi);
+  // Заглушка реализует только часть ExtensionAPI, используемую расширением.
+  register(pi as unknown as Parameters<typeof register>[0]);
   return { handlers, commands };
 }
 
-function event() {
+function event(): TestEvent {
   return {
     systemPromptOptions: {
       sections: { existing: "keep me" },
@@ -30,7 +33,9 @@ function event() {
 test("загруженный плагин внедряет менеджера в каждый ход родителя без замены system prompt", async () => {
   const { handlers } = await load();
   const current = event();
-  const result = await handlers.get("before_agent_start")(current, {});
+  const handler = handlers.get("before_agent_start");
+  assert.ok(handler);
+  const result = await handler(current, {});
   const sections = current.systemPromptOptions.sections;
   assert.equal(sections.existing, "keep me");
   assert.match(sections["team-manager"], /Общий протокол менеджера команды/);
@@ -38,7 +43,7 @@ test("загруженный плагин внедряет менеджера в
   assert.match(sections["team-manager"], /~\/\.pi\/agent\/team\/tasks\//);
   assert.equal(result?.systemPrompt, undefined);
   const next = event();
-  await handlers.get("before_agent_start")(next, {});
+  await handler(next, {});
   assert.deepEqual(next.systemPromptOptions.sections, sections);
 });
 

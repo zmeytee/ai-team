@@ -5,10 +5,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node tools/build-team.mjs",
-    "check:generated": "node tools/build-team.mjs --check",
-    "install:kimi": "node tools/install-team-kimi.mjs",
-    "test": "node --test tests/pi/*.test.mjs tests/team/test-*.mjs",
+    "build": "node tools/build-team.mts",
+    "check:generated": "node tools/build-team.mts --check",
+    "install:kimi": "node tools/install-team-kimi.mts",
+    "test": "node --test tests/pi/*.test.mts tests/team/test-*.mts",
     "test:shell": "sh tests/team/role-common-tests.sh && sh tests/team/team-wait-tests.sh && sh tests/team/team-watch-tests.sh",
     "check": "npm run check:generated && npm test && npm run test:shell"
   },

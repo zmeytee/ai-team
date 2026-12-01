@@ -25,8 +25,8 @@
 Для разработки установить все профили и глобальный override как ссылки на исходники:
 
 ```
-node tools/install-team-kimi.mjs
-node tools/install-team-kimi.mjs --check
+node tools/install-team-kimi.mts
+node tools/install-team-kimi.mts --check
 ```
 
 По умолчанию все новые сессии используют `team-manager` и только `team-*`: глобальный `agent.md` имеет `override: true`. Обычный `kimi` и новый чат в Desktop запускают менеджера без дополнительных флагов и каталогов. `kimi --agent team-manager` остаётся явным эквивалентом. Уже созданные сессии профиль не меняют.
@@ -34,7 +34,7 @@ node tools/install-team-kimi.mjs --check
 Вернуть встроенного основного агента, оставив менеджера для явного запуска:
 
 ```
-node tools/install-team-kimi.mjs --disable-default
+node tools/install-team-kimi.mts --disable-default
 ```
 
 Повторный запуск установщика включает менеджер по умолчанию снова. Если использовалась установка через `/plugins install`, встроенный режим возвращается через `/plugins disable team`.
@@ -47,13 +47,13 @@ Kimi-адаптер не использует `team-wait`, `team-watch`, `${CLAU
 
 ### Desktop на Mac
 
-Отдельный workspace не требуется: глобальный `agent.md` действует и в Desktop. После `node tools/install-team-kimi.mjs` открывай обычный рабочий проект:
+Отдельный workspace не требуется: глобальный `agent.md` действует и в Desktop. После `node tools/install-team-kimi.mts` открывай обычный рабочий проект:
 
 ```
 kimi app /полный/путь/к/проекту
 ```
 
-Каждый новый чат в нём автоматически использует `team-manager` и только `team-*`. Код, Git, сборки и тесты выполняются в открытом проекте. Уже открытые сессии не меняются — создай новый чат. Для возврата встроенного режима выполни `node tools/install-team-kimi.mjs --disable-default`.
+Каждый новый чат в нём автоматически использует `team-manager` и только `team-*`. Код, Git, сборки и тесты выполняются в открытом проекте. Уже открытые сессии не меняются — создай новый чат. Для возврата встроенного режима выполни `node tools/install-team-kimi.mts --disable-default`.
 
 ## Pi
 
@@ -73,7 +73,7 @@ pi install git:github.com/zmeytee/ai-team
 
 Pi загружает `adapters/pi/extension.ts` напрямую, без отдельной сборки. Точка входа внедряет протокол менеджера, `adapters/pi/roles/` описывает профили, `agents/pi/` — сгенерированные роли.
 
-Для разработки нужен Node.js 22.19 или новее, как и для Pi 1.7.0: `npm test` импортирует TypeScript напрямую и проверяет обработчики на имитации родительской и дочерней сессий. `node --test tests/team/test-pi.mjs` проверяет манифест, профили и декларации вложенной делегации.
+Для разработки нужен Node.js 22.19 или новее, как и для Pi 1.7.0. Node запускает скрипты `tools/` и `tests/` на TypeScript напрямую, без сборки. `npm test` проверяет в том числе обработчики на имитации родительской и дочерней сессий. `node --test tests/team/test-pi.mts` проверяет манифест, профили и декларации вложенной делегации.
 
 ## Claude Code
 
@@ -214,10 +214,10 @@ claude plugin install team@team
 - `shared/roles/` и `shared/manager.md` — нейтральные правила работы и формы результата. Здесь нет имён инструментов конкретного хоста, переменных Claude/Kimi и путей проекта.
 - `shared/report.md` — общий отчёт специалиста; `adapters/kimi/runtime.md` — фоновые задачи Kimi. Маркеры `{{REPORT}}` и `{{RUNTIME}}` заменяются при сборке.
 - `adapters/kimi/roles/` — frontmatter и подключение проектных инструкций для каждой роли; `adapters/kimi/manager.md` — основной профиль и механика Kimi.
-- `agents/kimi/` — сгенерированные глобальный `agent.md`, явный `team-manager.md` и десять специалистов; `agents/claude/` — сгенерированные роли Claude. Вручную их не править. После изменения общего ядра или адаптера: `node tools/build-team.mjs`; проверка без записи: `node tools/build-team.mjs --check`.
-- Статические проверки: `node --test tests/team/test-team.mjs`. Они проверяют состав ролей, отсутствие встроенных агентов в списке менеджера, журналы и отсутствие Claude-специфичной механики.
+- `agents/kimi/` — сгенерированные глобальный `agent.md`, явный `team-manager.md` и десять специалистов; `agents/claude/` — сгенерированные роли Claude. Вручную их не править. После изменения общего ядра или адаптера: `node tools/build-team.mts`; проверка без записи: `node tools/build-team.mts --check`.
+- Статические проверки: `node --test tests/team/test-team.mts`. Они проверяют состав ролей, отсутствие встроенных агентов в списке менеджера, журналы и отсутствие Claude-специфичной механики.
 - `adapters/claude/` — frontmatter ролей, `/team:on`, `team:role`, `SendMessage` и `team-wait/watch`. Из того же `shared/` генератор создаёт `agents/`, `skills/on/SKILL.md` и `skills/role/SKILL.md`.
-- `tools/build-team.mjs` — единая сборка Kimi, Claude и Pi; `--check` находит отсутствующие/устаревшие и неожиданные `.md` в сгенерированных каталогах. `tests/team/test-team.mjs` проверяет ядро и сгенерированные профили. Следующий адаптер для Codex добавлять только после появления возможности тестировать Codex.
+- `tools/build-team.mts` — единая сборка Kimi, Claude и Pi; `--check` находит отсутствующие/устаревшие и неожиданные `.md` в сгенерированных каталогах. `tests/team/test-team.mts` проверяет ядро и сгенерированные профили. Следующий адаптер для Codex добавлять только после появления возможности тестировать Codex.
 
 ## Для разработки Claude Code
 
@@ -226,7 +226,7 @@ claude plugin install team@team
 - Скрипт признака проверяется без Claude Code: `sh scripts/mode.sh on|status <каталог> <id>`; код возврата всегда 0.
 - Команды `bin/` проверяются без Claude Code и без модели, из корня репозитория: `sh tests/team/team-wait-tests.sh` и `sh tests/team/team-watch-tests.sh` (нужен Node.js 22.19+; временные каталоги в `/tmp`, настройки и транскрипты пользователя не читаются; приманки с меткой CANARY не секретные). У каждой проверки отрицательного результата есть положительный контроль, у сторожа — мутанты самого скрипта. Навык `team:role-common` и его подгрузка ролями (есть у каждой роли, имя с префиксом плагина, frontmatter разбирается как YAML, в телах ролей нет остатков общих блоков) — `sh tests/team/role-common-tests.sh`, с мутантами копии плагина; YAML разбирает `ruby`, без него эта проверка помечается SKIP. Тесты лежат в корне репозитория, а не в плагине: пользователям они не нужны.
 - В `bin/` кладут только команды для PATH: всё, что там лежит, Claude Code добавляет в PATH инструмента Bash.
-- Стенд ролей — кейсы `claude plugin eval` для ролей (`evals/team/`) и скрипты запуска, метрик и сводки A/B (`tools/role-stand/`) — в корне репозитория, а не в плагине: пользователям они не нужны. `run.mjs` сам кладёт кейсы в копию плагина для `plugin eval`; порядок — `evals/team/README.md`.
+- Стенд ролей — кейсы `claude plugin eval` для ролей (`evals/team/`) и скрипты запуска, метрик и сводки A/B (`tools/role-stand/`) — в корне репозитория, а не в плагине: пользователям они не нужны. `run.mts` сам кладёт кейсы в копию плагина для `plugin eval`; порядок — `evals/team/README.md`.
 - Пока строка `version` в `plugin.json` не меняется, пользователи не получают новые коммиты: после правок поднимай версию.
 
 ```

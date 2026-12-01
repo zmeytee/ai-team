@@ -5,17 +5,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { compareCost, invalidReason, spread } from '../../tools/role-stand/ab.mjs';
+import { compareCost, invalidReason, spread } from '../../tools/role-stand/ab.mts';
+import type { LaunchMetadata } from '../../tools/role-stand/eval-output.mts';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const script = path.join(repo, 'tools/role-stand/ab.mjs');
+const script = path.join(repo, 'tools/role-stand/ab.mts');
 
-function write(file, value) {
+function write(file: string, value: unknown): void {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(value));
 }
 
-function row(caseName, passed, cost) {
+function row(caseName: string, passed: boolean, cost: number) {
     return {
         case: caseName,
         arm: 'team',
@@ -36,7 +37,7 @@ function row(caseName, passed, cost) {
     };
 }
 
-function launch(root, name, rows, extra = {}) {
+function launch(root: string, name: string, rows: ReturnType<typeof row>[], extra: LaunchMetadata = {}): string {
     const dir = path.join(root, name);
     write(path.join(dir, 'meta.json'), {
         plugin_source: name,
@@ -61,8 +62,7 @@ test('годность, медиана и сравнение разбросов 
     const noRole = row('case', true, 10);
     noRole.role.agents = 0;
     assert.equal(invalidReason(noRole), 'нет транскрипта роли');
-    const api = row('case', true, 10);
-    api.error = 'API Error 529';
+    const api = { ...row('case', true, 10), error: 'API Error 529' };
     assert.equal(invalidReason(api), 'ошибка API');
     const dispatch = row('case', true, 10);
     dispatch.graders.dispatch.passed = false;

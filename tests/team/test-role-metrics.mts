@@ -1,33 +1,33 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { collect, judgeWindow, roleSubtree, scanTranscript } from '../../tools/role-stand/metrics.mjs';
+import { collect, judgeWindow, roleSubtree, scanTranscript, type SubagentLink } from '../../tools/role-stand/metrics.mts';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const script = path.join(repo, 'tools/role-stand/metrics.mjs');
+const script = path.join(repo, 'tools/role-stand/metrics.mts');
 
-function write(file, content) {
+function write(file: string, content: unknown): void {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
 }
 
-function jsonl(records) {
+function jsonl(records: unknown[]): string {
     return `${records.map(record => JSON.stringify(record)).join('\n')}\n`;
 }
 
-function assistant(id, timestamp, usage, content) {
-    return { type: 'assistant', timestamp, message: { id, model: 'test-model', usage, content } };
+function assistant(id: string, timestamp: string, measured: ReturnType<typeof usage> | null, content: unknown[]) {
+    return { type: 'assistant', timestamp, message: { id, model: 'test-model', usage: measured, content } };
 }
 
-function usage(input, cacheWrite, cacheRead, output) {
+function usage(input: number, cacheWrite: number, cacheRead: number, output: number) {
     return { input_tokens: input, cache_creation_input_tokens: cacheWrite, cache_read_input_tokens: cacheRead, output_tokens: output };
 }
 
-function fixture(t) {
+function fixture(t: TestContext) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'team-metrics-test-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const launch = path.join(root, 'launch');
@@ -92,9 +92,9 @@ test('scan_transcript считает ответ и usage один раз по me
 });
 
 test('role_subtree включает вложенных агентов, но не соседние роли', () => {
-    const root = { id: 'root', type: 'team:reviewer', meta: { toolUseId: 'root-call' }, tool_ids: new Set(['child-call']) };
-    const child = { id: 'child', type: 'team:explorer', meta: { toolUseId: 'child-call', spawnDepth: 2 }, tool_ids: new Set() };
-    const other = { id: 'other', type: 'team:reviewer', meta: { toolUseId: 'other-call' }, tool_ids: new Set() };
+    const root: SubagentLink = { id: 'root', type: 'team:reviewer', meta: { toolUseId: 'root-call' }, tool_ids: new Set(['child-call']) };
+    const child: SubagentLink = { id: 'child', type: 'team:explorer', meta: { toolUseId: 'child-call', spawnDepth: 2 }, tool_ids: new Set() };
+    const other: SubagentLink = { id: 'other', type: 'team:reviewer', meta: { toolUseId: 'other-call' }, tool_ids: new Set() };
     const [roots, tree, unlinked] = roleSubtree([root, child, other], 'team:reviewer');
     assert.deepEqual(roots.map(item => item.id), ['root', 'other']);
     assert.deepEqual(tree.map(item => item.id), ['root', 'child', 'other']);
@@ -104,7 +104,7 @@ test('role_subtree включает вложенных агентов, но не
 
 test('judge_window различает отчёт внутри и вне evidence', () => {
     const report = JSON.stringify({ type: 'system', subtype: 'task_notification', summary: 'done' });
-    const run = evidence => ({ graders: [{ evidence, judgeVotes: [] }] });
+    const run = (evidence: string) => ({ graders: [{ evidence, judgeVotes: [] }] });
     assert.equal(judgeWindow(run(report), [report]), true);
     assert.equal(judgeWindow(run('{"type":"other"}'), [report]), false);
     assert.equal(judgeWindow({ graders: [] }, [report]), null);
@@ -115,6 +115,7 @@ test('metrics собирает сохранённый прогон и перео
     const rows = collect(launch, 'team:reviewer');
     assert.equal(rows.length, 1);
     const row = rows[0];
+    assert.ok(row.role && row.run_tokens, 'есть метрики роли и прогона');
     assert.equal(row.session_seconds, 600);
     assert.equal(row.role.seconds, 480);
     assert.equal(row.role.agents, 2);

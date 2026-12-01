@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SHARED = resolve(ROOT, "shared");
@@ -15,11 +15,11 @@ const PI_ADAPTER = resolve(ROOT, "adapters/pi");
 const PI_OUTPUT = resolve(ROOT, "agents/pi");
 const TOKEN = /\{\{[A-Z_]+\}\}/g;
 
-function read(path) {
+function read(path: string): string {
   return readFileSync(path, "utf8").trim() + "\n";
 }
 
-export function render(template, core, report, runtime) {
+export function render(template: string, core: string, report: string, runtime: string): string {
   let text = template.replace("{{CORE}}", core.trim());
   text = text.replace("{{REPORT}}", report.trim());
   text = text.replace("{{RUNTIME}}", runtime.trim());
@@ -28,7 +28,7 @@ export function render(template, core, report, runtime) {
   return text.trim() + "\n";
 }
 
-function countOccurrences(text, value) {
+function countOccurrences(text: string, value: string): number {
   let count = 0;
   let offset = 0;
   while (text.indexOf(value, offset) !== -1) {
@@ -38,7 +38,7 @@ function countOccurrences(text, value) {
   return count;
 }
 
-export function defaultManager(source) {
+export function defaultManager(source: string): string {
   let manager = source;
   const replacements = [
     ["name: team-manager\n", "name: agent\noverride: true\n"],
@@ -63,7 +63,7 @@ export function defaultManager(source) {
 export function expectedFiles() {
   const report = read(resolve(SHARED, "report.md"));
   const runtime = read(resolve(ADAPTER, "runtime.md"));
-  const result = new Map();
+  const result = new Map<string, string>();
   for (const name of readdirSync(resolve(ADAPTER, "roles")).filter(name => name.endsWith(".md")).sort()) {
     const core = read(resolve(SHARED, "roles", name));
     const template = read(resolve(ADAPTER, "roles", name));
@@ -71,8 +71,9 @@ export function expectedFiles() {
   }
   const managerTemplate = read(resolve(ADAPTER, "manager.md"));
   const managerCore = read(resolve(SHARED, "manager.md"));
-  result.set(resolve(OUTPUT, "team-manager.md"), render(managerTemplate, managerCore, report, runtime));
-  result.set(resolve(OUTPUT, "agent.md"), defaultManager(result.get(resolve(OUTPUT, "team-manager.md"))));
+  const manager = render(managerTemplate, managerCore, report, runtime);
+  result.set(resolve(OUTPUT, "team-manager.md"), manager);
+  result.set(resolve(OUTPUT, "agent.md"), defaultManager(manager));
 
   const claudeRuntime = read(resolve(CLAUDE_ADAPTER, "runtime.md"));
   for (const name of readdirSync(resolve(CLAUDE_ADAPTER, "roles")).filter(name => name.endsWith(".md")).sort()) {
@@ -98,7 +99,7 @@ export function main() {
   try {
     expected = expectedFiles();
   } catch (error) {
-    console.error(`build-team-kimi: ${error.message}`);
+    console.error(`build-team-kimi: ${error instanceof Error ? error.message : String(error)}`);
     return 2;
   }
   const changed = [...expected].filter(([path, text]) => !existsSync(path) || read(path) !== text);
@@ -110,7 +111,7 @@ export function main() {
         .map(name => resolve(directory, name))
         .filter(path => !expected.has(path)),
     );
-    for (const path of changed) console.log(`OUTDATED ${relative(ROOT, path)}`);
+    for (const [path] of changed) console.log(`OUTDATED ${relative(ROOT, path)}`);
     for (const path of unexpected) console.log(`UNEXPECTED ${relative(ROOT, path)}`);
     if (changed.length || unexpected.length) return 1;
     console.log(`team: актуально, файлов: ${expected.size}`);

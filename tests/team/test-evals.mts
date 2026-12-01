@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ACTIVE_SCENARIOS, EXISTING_SCENARIOS, PLANNED_SCENARIOS, validateEvalCase } from '../../tools/role-stand/eval-contracts.mjs';
+import { ACTIVE_SCENARIOS, EXISTING_SCENARIOS, PLANNED_SCENARIOS, validateEvalCase } from '../../tools/role-stand/eval-contracts.mts';
 
 const { values: { scenario } } = parseArgs({ options: { scenario: { type: 'string' } } });
 if (scenario !== undefined) assert.ok([...EXISTING_SCENARIOS, ...PLANNED_SCENARIOS].includes(scenario), `неизвестный сценарий: ${scenario}`);
@@ -43,5 +43,5 @@ for (const name of scenario === undefined ? PLANNED_SCENARIOS : [scenario]) {
     const legacy = EXISTING_SCENARIOS.includes(name);
     const title = `контракт сценария ${name}`;
     if (scenario === undefined && !ACTIVE_SCENARIOS.has(name)) test.todo(title);
-    else test(title, () => validateEvalCase(join(root, name), { legacy }));
+    else test(title, () => { validateEvalCase(join(root, name), { legacy }); });
 }

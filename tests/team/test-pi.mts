@@ -3,18 +3,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import test from "node:test";
-import { expectedFiles, render } from "../../tools/build-team.mjs";
+import { expectedFiles, render } from "../../tools/build-team.mts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ROLES = ["analyst", "architect", "checker", "coder", "decider", "explorer", "investigator", "reviewer", "tester", "validator"];
 const READ_ONLY = new Set(["analyst", "architect", "checker", "decider", "explorer", "investigator", "reviewer", "validator"]);
-const NESTED = {
+const NESTED: Partial<Record<string, string>> = {
   architect: "team-explorer",
   coder: "team-checker",
   investigator: "team-explorer, team-validator",
   reviewer: "team-reviewer",
 };
-const read = path => readFileSync(path, "utf8");
+const read = (path: string) => readFileSync(path, "utf8");
 
 test("Pi package and generated profiles preserve the complete contract", () => {
   const manifestPath = resolve(ROOT, "package.json");
@@ -32,8 +32,8 @@ test("Pi package and generated profiles preserve the complete contract", () => {
   const expected = expectedFiles();
   for (const role of ROLES) {
     const path = resolve(ROOT, "agents/pi", `team-${role}.md`);
-    assert.ok(expected.has(path), `${role}: profile is not generated`);
     const text = expected.get(path);
+    assert.ok(text !== undefined, `${role}: profile is not generated`);
     assert.ok(text.includes(`name: team-${role}\n`), `${role}: wrong name`);
     assert.ok(text.includes("advertise: true"), `${role}: not advertised`);
     assert.ok(text.includes("inheritProjectContext: true"), `${role}: missing project context`);

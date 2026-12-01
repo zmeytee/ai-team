@@ -3,8 +3,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import type { EvalAggregate, LaunchMetadata } from './eval-output.mts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
@@ -26,11 +27,39 @@ const EXIT_CUT = 4;
 
 class Refuse extends Error {}
 
-function refuse(message) {
+type CaseLimits = Partial<Record<'runs' | 'timeout_seconds', number>>;
+interface EvalProcessResult {
+    code: number | null;
+    signal: NodeJS.Signals | null;
+    timedOut: boolean;
+    interrupted: NodeJS.Signals | null;
+}
+interface RunOptions {
+    label: string | null;
+    out: string | null;
+    plugin: string;
+    evals: string;
+    case: string;
+    tag: string[];
+    runs: number | null;
+    effort: string;
+    concurrency: number;
+    role: string | null;
+    timeoutMin: number | null;
+    claude: string | null;
+    evalCmd: string | null;
+    allowTools: string[];
+    bgWaitMs: string;
+    help: boolean;
+}
+
+type ScalarOption = Exclude<keyof RunOptions, 'tag' | 'allowTools' | 'help'>;
+
+function refuse(message: string): never {
     throw new Refuse(message);
 }
 
-function realpath(value) {
+function realpath(value: string): string {
     try {
         return fs.realpathSync(value);
     } catch {
@@ -38,19 +67,19 @@ function realpath(value) {
     }
 }
 
-function inside(value, root) {
+function inside(value: string, root: string): boolean {
     const itemPath = realpath(value);
     const rootPath = realpath(root);
     return itemPath === rootPath || itemPath.startsWith(`${rootPath}${path.sep}`);
 }
 
-function expandHome(value) {
+function expandHome(value: string): string {
     if (value === '~') return os.homedir();
     if (value.startsWith('~/')) return path.join(os.homedir(), value.slice(2));
     return value;
 }
 
-function executable(filePath) {
+function executable(filePath: string): boolean {
     try {
         fs.accessSync(filePath, fs.constants.X_OK);
         return true;
@@ -59,7 +88,7 @@ function executable(filePath) {
     }
 }
 
-function which(command, searchPath) {
+function which(command: string, searchPath: string): string | null {
     for (const directory of searchPath.split(path.delimiter)) {
         if (!directory) continue;
         const candidate = path.join(directory, command);
@@ -68,9 +97,9 @@ function which(command, searchPath) {
     return null;
 }
 
-function readablePath(pathValue) {
-    const kept = [];
-    const dropped = [];
+function readablePath(pathValue: string): [string[], string[]] {
+    const kept: string[] = [];
+    const dropped: string[] = [];
     for (const directory of pathValue.split(path.delimiter)) {
         if (!directory || kept.includes(directory)) continue;
         let readable = false;
@@ -86,9 +115,9 @@ function readablePath(pathValue) {
     return [kept, dropped];
 }
 
-export function treeFiles(root, skipTop = []) {
-    const output = [];
-    function walk(directory, relativeBase) {
+export function treeFiles(root: string, skipTop: string[] = []): string[] {
+    const output: string[] = [];
+    function walk(directory: string, relativeBase: string) {
         let entries;
         try {
             entries = fs.readdirSync(directory, { withFileTypes: true });
@@ -118,11 +147,11 @@ export function treeFiles(root, skipTop = []) {
     return output;
 }
 
-function fileSha(filePath) {
+function fileSha(filePath: string): string {
     return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
-export function treeSha(root, skipTop = []) {
+export function treeSha(root: string, skipTop: string[] = []): string {
     const hash = crypto.createHash('sha256');
     for (const relative of treeFiles(root, skipTop)) {
         hash.update(relative, 'utf8');
@@ -133,7 +162,7 @@ export function treeSha(root, skipTop = []) {
     return hash.digest('hex');
 }
 
-function wildcardPattern(pattern) {
+function wildcardPattern(pattern: string): RegExp {
     let source = '^';
     for (let index = 0; index < pattern.length; index += 1) {
         const char = pattern[index];
@@ -152,7 +181,7 @@ function wildcardPattern(pattern) {
     return new RegExp(`${source}$`);
 }
 
-export function selectedCases(evalsRoot, pattern) {
+export function selectedCases(evalsRoot: string, pattern: string): string[] {
     const matcher = wildcardPattern(pattern);
     return fs.readdirSync(evalsRoot).sort().filter(name => {
         const directory = path.join(evalsRoot, name);
@@ -160,7 +189,7 @@ export function selectedCases(evalsRoot, pattern) {
     }).map(name => path.join(evalsRoot, name));
 }
 
-export function casesSha(evalsRoot, pattern = '*') {
+export function casesSha(evalsRoot: string, pattern = '*'): string {
     const hash = crypto.createHash('sha256');
     for (const directory of selectedCases(evalsRoot, pattern)) {
         hash.update(`${path.basename(directory)}/\0`, 'utf8');
@@ -170,19 +199,22 @@ export function casesSha(evalsRoot, pattern = '*') {
     return hash.digest('hex');
 }
 
-export function caseLimits(caseDir) {
-    const found = {};
+export function caseLimits(caseDir: string): CaseLimits {
+    const found: CaseLimits = {};
     for (const name of ['case.yaml', 'prompt.md']) {
         const filePath = path.join(caseDir, name);
         if (!fs.existsSync(filePath)) continue;
         let text = fs.readFileSync(filePath, 'utf8');
         if (name === 'prompt.md') text = text.startsWith('---') ? text.split('\n---', 1)[0] : '';
-        for (const match of text.matchAll(CASE_LIMIT)) found[match[1]] = Math.max(found[match[1]] || 0, Number(match[2]));
+        for (const match of text.matchAll(CASE_LIMIT)) {
+            const key = match[1] as keyof CaseLimits; // только группы из CASE_LIMIT
+            found[key] = Math.max(found[key] || 0, Number(match[2]));
+        }
     }
     return found;
 }
 
-export function launchLimitMin(evalsRoot, pattern, runsOverride, concurrency) {
+export function launchLimitMin(evalsRoot: string, pattern: string, runsOverride: number | null, concurrency: number): number {
     let totalRuns = 0;
     let longest = 0;
     for (const caseDir of selectedCases(evalsRoot, pattern)) {
@@ -194,8 +226,8 @@ export function launchLimitMin(evalsRoot, pattern, runsOverride, concurrency) {
     return Math.round((waves * (longest + RUN_OVERHEAD_S) + STARTUP_S) / 60 * 10) / 10;
 }
 
-export function stagePlugin(plugin, evals, destination) {
-    const copy = (source, target, root, topExcluded) => {
+export function stagePlugin(plugin: string, evals: string, destination: string): void {
+    const copy = (source: string, target: string, root: string, topExcluded: string) => {
         fs.cpSync(source, target, {
             recursive: true,
             verbatimSymlinks: true,
@@ -210,23 +242,26 @@ export function stagePlugin(plugin, evals, destination) {
     copy(evals, path.join(destination, STAGED_EVALS), evals, 'results');
 }
 
-function pluginName(plugin) {
+function pluginName(plugin: string): string {
     for (const relative of ['.claude-plugin/plugin.json', 'plugin.json']) {
         const filePath = path.join(plugin, relative);
-        if (fs.existsSync(filePath)) return JSON.parse(fs.readFileSync(filePath, 'utf8')).name || path.basename(plugin);
+        if (fs.existsSync(filePath)) {
+            const manifest: { name?: string } = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            return manifest.name || path.basename(plugin);
+        }
     }
     refuse(`в ${plugin} нет .claude-plugin/plugin.json`);
 }
 
-function copyFile(source, destination) {
+function copyFile(source: string, destination: string): void {
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(source, destination);
     const stat = fs.statSync(source);
     fs.utimesSync(destination, stat.atime, stat.mtime);
 }
 
-function walkFiles(root) {
-    const output = [];
+function walkFiles(root: string): string[] {
+    const output: string[] = [];
     if (!fs.existsSync(root)) return output;
     for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
         const item = path.join(root, entry.name);
@@ -236,8 +271,8 @@ function walkFiles(root) {
     return output;
 }
 
-export function copyRaw(aggregate, launch) {
-    const kept = [];
+export function copyRaw(aggregate: EvalAggregate, launch: string): string[] {
+    const kept: string[] = [];
     for (const caseResult of aggregate.cases || []) {
         for (const [arm, runs] of Object.entries(caseResult.arms || {})) {
             runs.forEach((run, index) => {
@@ -259,7 +294,7 @@ export function copyRaw(aggregate, launch) {
     return kept;
 }
 
-function caseLoadErrors(stderrPath) {
+function caseLoadErrors(stderrPath: string) {
     const errors = [];
     for (const line of fs.readFileSync(stderrPath, 'utf8').split('\n')) {
         const match = LOAD_ERROR.exec(line);
@@ -268,14 +303,14 @@ function caseLoadErrors(stderrPath) {
     return errors;
 }
 
-function writeJson(filePath, data) {
+function writeJson(filePath: string, data: unknown): void {
     fs.writeFileSync(filePath, JSON.stringify(data, null, 1));
 }
 
-function shellSplit(text) {
-    const words = [];
+function shellSplit(text: string): string[] {
+    const words: string[] = [];
     let word = '';
-    let quote = null;
+    let quote: "'" | '"' | null = null;
     let started = false;
     for (let index = 0; index < text.length; index += 1) {
         const char = text[index];
@@ -308,8 +343,11 @@ function shellSplit(text) {
     return words;
 }
 
-function evalCommand(evalCmd, claude, searchPath) {
-    if (!evalCmd) return [claude, 'plugin', 'eval'];
+function evalCommand(evalCmd: string | null, claude: string | null, searchPath: string): string[] {
+    if (!evalCmd) {
+        if (!claude) refuse('не найден исполняемый claude (ключ --claude)');
+        return [claude, 'plugin', 'eval'];
+    }
     const words = shellSplit(evalCmd);
     if (words.length === 0) refuse('--eval-cmd пустая');
     const executableName = words[0];
@@ -318,13 +356,13 @@ function evalCommand(evalCmd, claude, searchPath) {
     return [found, ...words.slice(1)];
 }
 
-function stopGroup(child, signal) {
+function stopGroup(child: ChildProcess, signal: NodeJS.Signals): void {
     try {
-        process.kill(-child.pid, signal);
+        if (child.pid !== undefined) process.kill(-child.pid, signal);
     } catch {}
 }
 
-function runEval(command, launch, work, env, limitMin) {
+function runEval(command: string[], launch: string, work: string, env: NodeJS.ProcessEnv, limitMin: number): Promise<EvalProcessResult> {
     return new Promise((resolve, reject) => {
         const stdout = fs.openSync(path.join(launch, 'eval-stdout.txt'), 'w');
         const stderr = fs.openSync(path.join(launch, 'eval-stderr.txt'), 'w');
@@ -338,10 +376,10 @@ function runEval(command, launch, work, env, limitMin) {
             return;
         }
         let timedOut = false;
-        let interrupted = null;
+        let interrupted: NodeJS.Signals | null = null;
         let exited = false;
         let stopping = false;
-        let killTimer = null;
+        let killTimer: ReturnType<typeof setTimeout> | null = null;
         const stop = () => {
             if (stopping || exited) return;
             stopping = true;
@@ -352,8 +390,8 @@ function runEval(command, launch, work, env, limitMin) {
             timedOut = true;
             stop();
         }, limitMin * 60 * 1000);
-        const handlers = new Map();
-        for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+        const handlers = new Map<NodeJS.Signals, () => void>();
+        for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
             const handler = () => {
                 interrupted = signal;
                 stop();
@@ -361,7 +399,7 @@ function runEval(command, launch, work, env, limitMin) {
             handlers.set(signal, handler);
             process.on(signal, handler);
         }
-        const finish = (code, signal) => {
+        const finish = (code: number | null, signal: NodeJS.Signals | null) => {
             clearTimeout(timeout);
             if (killTimer) clearTimeout(killTimer);
             for (const [name, handler] of handlers) process.off(name, handler);
@@ -389,15 +427,15 @@ function runEval(command, launch, work, env, limitMin) {
 
 function localIso() {
     const date = new Date();
-    const pad = value => String(value).padStart(2, '0');
+    const pad = (value: number) => String(value).padStart(2, '0');
     const offset = -date.getTimezoneOffset();
     const sign = offset >= 0 ? '+' : '-';
     const absolute = Math.abs(offset);
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${sign}${pad(Math.floor(absolute / 60))}:${pad(absolute % 60)}`;
 }
 
-function parseArgs(argv) {
-    const options = {
+function parseArgs(argv: string[]): RunOptions {
+    const options: RunOptions = {
         label: null,
         out: null,
         plugin: DEFAULT_PLUGIN,
@@ -415,7 +453,7 @@ function parseArgs(argv) {
         bgWaitMs: '0',
         help: false,
     };
-    const names = {
+    const names: Partial<Record<string, ScalarOption>> = {
         '--label': 'label', '--out': 'out', '--plugin': 'plugin', '--evals': 'evals', '--case': 'case', '--runs': 'runs',
         '--effort': 'effort', '-j': 'concurrency', '--concurrency': 'concurrency', '--role': 'role', '--timeout-min': 'timeoutMin',
         '--claude': 'claude', '--eval-cmd': 'evalCmd', '--bg-wait-ms': 'bgWaitMs',
@@ -440,15 +478,17 @@ function parseArgs(argv) {
             options[name === '--tag' ? 'tag' : 'allowTools'] = [arg.slice(equal + 1)];
             continue;
         }
-        if (names[name]) {
+        const key = names[name];
+        if (key) {
             let value;
             if (equal >= 0) value = arg.slice(equal + 1);
             else {
                 if (index + 1 >= argv.length) refuse(`${name}: нужно значение`);
                 value = argv[++index];
             }
-            const key = names[name];
-            options[key] = ['runs', 'concurrency'].includes(key) ? Number.parseInt(value, 10) : key === 'timeoutMin' ? Number(value) : value;
+            if (key === 'runs' || key === 'concurrency') options[key] = Number.parseInt(value, 10);
+            else if (key === 'timeoutMin') options[key] = Number(value);
+            else options[key] = value;
             continue;
         }
         refuse(`неизвестный параметр ${arg}`);
@@ -457,10 +497,10 @@ function parseArgs(argv) {
     return options;
 }
 
-export async function main(argv) {
+export async function main(argv: string[]): Promise<number> {
     const args = parseArgs(argv);
     if (args.help) {
-        process.stdout.write('run.mjs --label ИМЯ --out КАТАЛОГ [--plugin КАТАЛОГ] [--evals КАТАЛОГ] [--case ШАБЛОН] [--runs N] [--effort УСИЛИЕ]\n');
+        process.stdout.write('run.mts --label ИМЯ --out КАТАЛОГ [--plugin КАТАЛОГ] [--evals КАТАЛОГ] [--case ШАБЛОН] [--runs N] [--effort УСИЛИЕ]\n');
         return 0;
     }
     if (!args.label || !args.out) refuse('нужны --label и --out');
@@ -476,7 +516,7 @@ export async function main(argv) {
     const [pathKept, pathDropped] = readablePath(process.env.PATH || '');
     const searchPath = pathKept.join(path.delimiter);
     let claude = args.claude ? path.resolve(expandHome(args.claude)) : which('claude', searchPath);
-    const hasClaude = Boolean(claude) && executable(claude);
+    const hasClaude = claude !== null && executable(claude);
     if (!hasClaude && !args.evalCmd) refuse('не найден исполняемый claude (ключ --claude)');
     const evalPrefix = evalCommand(args.evalCmd, claude, searchPath);
     const limitMin = args.timeoutMin || launchLimitMin(evals, args.case, args.runs, args.concurrency);
@@ -507,7 +547,7 @@ export async function main(argv) {
                 if (result.error) throw result.error;
                 version = result.stdout.trim();
             } catch (error) {
-                version = `не получена: ${error.name}`;
+                version = `не получена: ${error instanceof Error ? error.name : String(error)}`;
             }
         }
 
@@ -547,9 +587,9 @@ export async function main(argv) {
 
         const started = Date.now();
         const result = await runEval(command, launch, work, env, limitMin);
-        const signalNumbers = { SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 };
-        const returncode = result.code === null ? -(signalNumbers[result.signal] || 0) : result.code;
-        Object.assign(meta, {
+        const signalNumbers: Partial<Record<NodeJS.Signals, number>> = { SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 };
+        const returncode = result.code === null ? -(result.signal ? signalNumbers[result.signal] || 0 : 0) : result.code;
+        const finished = Object.assign(meta, {
             returncode,
             timed_out: result.timedOut,
             interrupted: result.interrupted,
@@ -559,27 +599,32 @@ export async function main(argv) {
         });
 
         const aggregatePath = path.join(evalDir, 'aggregate-result.json');
+        let evalSummary: LaunchMetadata['eval'] = null;
         if (fs.existsSync(aggregatePath)) {
-            const aggregate = JSON.parse(fs.readFileSync(aggregatePath, 'utf8'));
-            meta.kept_temp = copyRaw(aggregate, launch);
-            meta.eval = Object.fromEntries(['claudeVersion', 'durationSeconds', 'partial', 'partialReason'].map(key => [key, aggregate[key] ?? null]));
-            meta.eval.aggregates = aggregate.aggregates ?? null;
-            const metricsArgs = [path.join(HERE, 'metrics.mjs'), launch, '--json', path.join(launch, 'metrics.json'), '--md', path.join(launch, 'metrics.md')];
+            const aggregate: EvalAggregate = JSON.parse(fs.readFileSync(aggregatePath, 'utf8'));
+            const kept = copyRaw(aggregate, launch);
+            evalSummary = {
+                claudeVersion: aggregate.claudeVersion ?? null,
+                durationSeconds: aggregate.durationSeconds ?? null,
+                partial: aggregate.partial ?? null,
+                partialReason: aggregate.partialReason ?? null,
+                aggregates: aggregate.aggregates ?? null,
+            };
+            const metricsArgs = [path.join(HERE, 'metrics.mts'), launch, '--json', path.join(launch, 'metrics.json'), '--md', path.join(launch, 'metrics.md')];
             if (args.role) metricsArgs.push('--role', args.role);
-            meta.metrics_returncode = spawnSync(process.execPath, metricsArgs, { stdio: 'ignore' }).status;
+            Object.assign(finished, { kept_temp: kept, eval: evalSummary, metrics_returncode: spawnSync(process.execPath, metricsArgs, { stdio: 'ignore' }).status });
         } else {
-            meta.kept_temp = [];
-            meta.eval = null;
+            Object.assign(finished, { kept_temp: [], eval: null });
         }
-        writeJson(path.join(launch, 'meta.json'), meta);
+        writeJson(path.join(launch, 'meta.json'), finished);
         process.stdout.write(fs.readFileSync(path.join(launch, 'eval-stdout.txt'), 'utf8'));
-        for (const error of meta.case_load_errors) process.stdout.write(`НЕ ЗАГРУЖЕН КЕЙС ${error.case}: ${error.error}\n`);
-        const evalVersion = meta.eval?.claudeVersion;
+        for (const error of finished.case_load_errors) process.stdout.write(`НЕ ЗАГРУЖЕН КЕЙС ${error.case}: ${error.error}\n`);
+        const evalVersion = evalSummary?.claudeVersion;
         if (evalVersion && !version.startsWith(String(evalVersion))) {
             process.stdout.write(`ВЕРСИИ РАЗНЫЕ: команда оценки шла на Claude Code ${evalVersion}, а claude для --version — ${version}\n`);
         }
         const cut = result.timedOut ? ' (оборван по --timeout-min)' : result.interrupted ? ` (оборван сигналом ${result.interrupted})` : '';
-        process.stdout.write(`код команды оценки: ${returncode}${cut}; ${meta.seconds} с; каталог запуска: ${launch}\n`);
+        process.stdout.write(`код команды оценки: ${returncode}${cut}; ${finished.seconds} с; каталог запуска: ${launch}\n`);
         if (fs.existsSync(path.join(launch, 'metrics.md'))) process.stdout.write(`метрики: ${path.join(launch, 'metrics.md')}\n`);
         if (result.timedOut || result.interrupted || returncode === null || returncode < 0) return EXIT_CUT;
         return returncode;

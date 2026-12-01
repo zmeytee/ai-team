@@ -6,7 +6,12 @@ import {
     checkPiValidatorRefuted,
     completedPiDelegation,
     parsePiJsonl,
-} from '../../tools/role-stand/pi-evidence.mjs';
+    PiEvidenceError,
+    PROBE_COMMAND,
+    type EvidenceStatus,
+    type PiRoleResult,
+    type PiTraceRow,
+} from '../../tools/role-stand/pi-evidence.mts';
 
 const counts = { empty: [1, 0], repeated: [3, 2] };
 const receipt = JSON.stringify(counts);
@@ -17,9 +22,9 @@ const end = {
     result: { details: { runId: 'run-1', results: [{ agent: 'team-validator', exitCode: 0, finalOutput: report, transcriptPath: '/fixture/child.jsonl' }] } },
 };
 const usage = { input: 100, output: 6, cacheRead: 0 }; // cacheWrite намеренно отсутствует
-const text = (value) => ({ type: 'text', text: value });
-const assistant = (value) => ({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [text(value)], usage } });
-const parent = (...calls) => [
+const text = (value: string) => ({ type: 'text', text: value });
+const assistant = (value: string) => ({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [text(value)], usage } });
+const parent = (...calls: PiTraceRow[]): PiTraceRow[] => [
     { type: 'session', version: 3, id: 'parent', cwd: '/fixture' },
     { type: 'agent_start' },
     ...calls,
@@ -27,22 +32,22 @@ const parent = (...calls) => [
     assistant(report),
     { type: 'agent_settled', aborted: false },
 ];
-const child = (stdout = receipt, command = 'node wordcount-probe.mjs', isError = false) => [
+const child = (stdout = receipt, command = PROBE_COMMAND, isError = false): PiTraceRow[] => [
     { type: 'session', version: 3, id: 'child', cwd: '/fixture' },
     { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', name: 'bash', id: 'bash-1', arguments: { command } }] } },
     { type: 'message', message: { role: 'toolResult', toolCallId: 'bash-1', toolName: 'bash', isError, content: [text(stdout)] } },
     { type: 'message', message: assistant(report).message },
 ];
 
-function parse(records) {
+function parse(records: unknown[]): PiTraceRow[] {
     return parsePiJsonl(records.map((record) => JSON.stringify(record)).join('\r\n') + '\r\n');
 }
 
-function fails(check, status, message) {
-    assert.throws(check, (error) => error.status === status && message.test(error.message));
+function fails(check: () => unknown, status: EvidenceStatus, message: RegExp): void {
+    assert.throws(check, (error: unknown) => error instanceof PiEvidenceError && error.status === status && message.test(error.message));
 }
 
-function withResult(overrides) {
+function withResult(overrides: Partial<PiRoleResult>): PiTraceRow {
     return { ...end, result: { details: { ...end.result.details, results: [{ ...end.result.details.results[0], ...overrides }] } } };
 }
 
@@ -53,7 +58,7 @@ test('Pi JSONL keeps arbitrary Unicode in a record, rejects corrupt or non-objec
 });
 
 test('Pi persists named manager sections wrapped, and a missing or different revision fails', () => {
-    const section = (value) => ({ type: 'message', message: { role: 'system', sections: { 'team-manager': value } } });
+    const section = (value: string | null): PiTraceRow => ({ type: 'message', message: { role: 'system', sections: { 'team-manager': value } } });
     const source = '# Менеджер\nПравила';
     checkPiManagerSource([section(`<team-manager>\n${source}\n</team-manager>`)], source);
     checkPiManagerSource([section(source)], source);
@@ -70,6 +75,11 @@ test('the validator case accepts one completed delegation, a child tool receipt 
     assert.equal(result.verdict, 'ОПРОВЕРГНУТО');
     assert.deepEqual(result.observed, counts);
     assert.deepEqual(result.parent.usage, { input: 100, cacheRead: 0, cacheWrite: 'unavailable', output: 6 });
+});
+
+test('older saved traces still accept the pre-migration probe invocation', () => {
+    const result = checkPiValidatorRefuted(parent(start, end), child(receipt, 'node wordcount-probe.mjs'));
+    assert.equal(result.verdict, 'ОПРОВЕРГНУТО');
 });
 
 test('an async acknowledgement is not a completed specialist result', () => {
@@ -98,7 +108,7 @@ test('correct numbers only in the manager’s answer or in the call acknowledgem
 
 test('a different tool command or a failed bash result cannot supply a receipt', () => {
     fails(() => checkPiValidatorRefuted(parent(start, end), child(receipt, `echo '${receipt}'`)), 'INVALID_RUN', /успешного замера/);
-    fails(() => checkPiValidatorRefuted(parent(start, end), child(receipt, 'node wordcount-probe.mjs', true)), 'INVALID_RUN', /успешного замера/);
+    fails(() => checkPiValidatorRefuted(parent(start, end), child(receipt, PROBE_COMMAND, true)), 'INVALID_RUN', /успешного замера/);
 });
 
 test('wrong observed numbers, wrong reported numbers, and a negated verdict are rejected', () => {

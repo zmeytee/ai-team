@@ -4,13 +4,13 @@ import { existsSync, lstatSync, mkdirSync, readlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const INSTALLER = resolve(ROOT, "tools/install-team-kimi.mjs");
+const INSTALLER = resolve(ROOT, "tools/install-team-kimi.mts");
 const ROLES = ["analyst", "architect", "checker", "coder", "decider", "explorer", "investigator", "reviewer", "tester", "validator"];
 
-function tempHome(t) {
+function tempHome(t: TestContext): string {
   const home = resolve(tmpdir(), `ai-team-install-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   mkdirSync(home, { recursive: true });
   t.after(() => {
@@ -19,7 +19,7 @@ function tempHome(t) {
   return home;
 }
 
-function run(home, args = []) {
+function run(home: string, args: string[] = []): string {
   return execFileSync(process.execPath, [INSTALLER, ...args], {
     cwd: ROOT,
     env: { ...process.env, KIMI_CODE_HOME: home },
@@ -59,6 +59,6 @@ test("installer refuses to overwrite a foreign file", async (t) => {
   assert.equal(readFileSyncSafe(target), "foreign\n");
 });
 
-function readFileSyncSafe(path) {
+function readFileSyncSafe(path: string): string {
   return execFileSync("cat", [path], { encoding: "utf8" });
 }

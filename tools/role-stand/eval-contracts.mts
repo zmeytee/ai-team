@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { parseFrontmatter, splitAgent } from './wrap-agent.mjs';
+import { parseFrontmatter, splitAgent } from './wrap-agent.mts';
 
 export const ROLE_SCENARIOS = {
     manager: 'manager-stale-index',
@@ -26,13 +26,13 @@ export const EXISTING_SCENARIOS = [
 ];
 
 // Ограниченный форматом стенда контроль; это не универсальный YAML-парсер.
-function expectedText(value, extra, label) {
+function expectedText(value: string, extra: string[], label: string): string {
     if (/^[>|][+-]?$/.test(value)) {
         assert.ok(extra.some((line) => /^ +\S/.test(line)), `${label}: пустой блок expected_outcome`);
         return extra.join('\n').trim();
     }
     if (value.startsWith('"')) {
-        let decoded;
+        let decoded: unknown;
         try { decoded = JSON.parse(value); } catch { assert.fail(`${label}: некорректная строка expected_outcome`); }
         assert.ok(typeof decoded === 'string' && decoded.trim(), `${label}: пустой expected_outcome`);
         return decoded;
@@ -45,15 +45,15 @@ function expectedText(value, extra, label) {
     return value;
 }
 
-function readRequired(directory, file) {
+function readRequired(directory: string, file: string): string {
     try { return readFileSync(join(directory, file), 'utf8'); }
     catch (error) {
-        if (error.code === 'ENOENT') assert.fail(`${basename(directory)}: отсутствует ${file}`);
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') assert.fail(`${basename(directory)}: отсутствует ${file}`);
         throw error;
     }
 }
 
-export function validateEvalCase(directory, { legacy = false } = {}) {
+export function validateEvalCase(directory: string, { legacy = false } = {}) {
     const label = basename(directory);
     const prompt = readRequired(directory, 'prompt.md');
     const [header, body] = splitAgent(prompt, `${label}/prompt.md`);
@@ -61,9 +61,9 @@ export function validateEvalCase(directory, { legacy = false } = {}) {
     const fields = parseFrontmatter(header, `${label}/prompt.md`);
     const keys = fields.map(([key]) => key);
     assert.equal(new Set(keys).size, keys.length, `${label}: дубли ключей frontmatter`);
-    const [, value, extra] = fields.find(([key]) => key === 'expected_outcome') ?? [];
-    assert.ok(value, `${label}: отсутствует expected_outcome`);
-    const outcome = expectedText(value.trim(), extra, label);
+    const expected = fields.find(([key]) => key === 'expected_outcome');
+    assert.ok(expected?.[1], `${label}: отсутствует expected_outcome`);
+    const outcome = expectedText(expected[1].trim(), expected[2], label);
     for (const [key, entry] of fields) {
         if (['allowed_tools', 'tags'].includes(key) && entry.trim().startsWith('[')) {
             assert.ok(entry.trim().endsWith(']'), `${label}: незакрытый список ${key}`);
@@ -82,7 +82,7 @@ export function validateEvalCase(directory, { legacy = false } = {}) {
     let graders;
     try { graders = readdirSync(join(directory, 'graders'), { withFileTypes: true }); }
     catch (error) {
-        if (error.code === 'ENOENT') assert.fail(`${label}: отсутствует graders/`);
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') assert.fail(`${label}: отсутствует graders/`);
         throw error;
     }
     assert.ok(graders.some((entry) => entry.isFile() && entry.name.endsWith('.md') && readRequired(directory, `graders/${entry.name}`).trim()), `${label}: нет непустого грейдера`);

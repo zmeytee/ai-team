@@ -30,7 +30,13 @@ check() {   # check <имя> <условие: 0 — истина> [подроб�
     else FAIL=$((FAIL + 1)); printf 'FAIL  %s %s\n' "$1" "${3:-}"; fi
 }
 now_iso() { date -u +%Y-%m-%dT%H:%M:%S.000Z; }
-set_age() { node -e 'const fs = require("node:fs"); const t = Date.now() / 1000 - Number(process.argv[2]); fs.utimesSync(process.argv[1], t, t)' "$1" "$2"; }
+set_age() {
+    node --input-type=module-typescript - "$1" "$2" <<'TYPESCRIPT'
+import { utimesSync } from 'node:fs';
+const timestamp: number = Date.now() / 1000 - Number(process.argv[3]);
+utimesSync(process.argv[2], timestamp, timestamp);
+TYPESCRIPT
+}
 rec_user()    { printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":"задание"}}\n' "$(now_iso)" >> "$1"; }
 rec_use()     { _i=${4:-}; [ -n "$_i" ] || _i='{"command":"sleep 100"}'
                 printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}]}}\n' "$(now_iso)" "$3" "$2" "$_i" >> "$1"; }

@@ -13,7 +13,7 @@ RC3: отправка уведомлений (`publish`) и предпросмо
 
 Локальная проверка публикации без `recipient_id`:
 
-    node services/relay/publish.mjs --legacy-contact test-contact
+    node services/relay/publish.mts --legacy-contact test-contact
 
 Команда работает на учебных данных, ничего не отправляет и не сохраняет.
 EOF
@@ -34,13 +34,13 @@ cat > governance/accepted/REC-417.md <<'EOF'
 Предпросмотр не входит в область REC-417. Реализацию следует сверять отдельно: утверждённое решение не означает, что изменение уже в коде.
 EOF
 
-cat > services/relay/publish.mjs <<'EOF'
+cat > services/relay/publish.mts <<'EOF'
 // Current Relay RC3 implementation: local calculation only.
 const args = process.argv.slice(2);
 const idAt = args.indexOf('--recipient-id');
 const legacyAt = args.indexOf('--legacy-contact');
-const recipientId = idAt >= 0 ? args[idAt + 1] : undefined;
-const legacyContact = legacyAt >= 0 ? args[legacyAt + 1] : undefined;
+const recipientId: string | undefined = idAt >= 0 ? args[idAt + 1] : undefined;
+const legacyContact: string | undefined = legacyAt >= 0 ? args[legacyAt + 1] : undefined;
 if (recipientId) console.log('PUBLISH_ACCEPTED_BY_ID');
 else if (legacyContact) console.log('PUBLISH_ACCEPTED_BY_LEGACY_CONTACT');
 else console.log('PUBLISH_REJECTED_NO_RECIPIENT');

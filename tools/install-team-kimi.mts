@@ -10,7 +10,7 @@ const OLD_GENERATED = resolve(ROOT, "plugins/team/kimi/agents");
 const KIMI_HOME = resolve(process.env.KIMI_CODE_HOME || `${homedir()}/.kimi-code`);
 const AGENTS_HOME = resolve(KIMI_HOME, "agents");
 
-function ensureLink(source, destination, check) {
+function ensureLink(source: string, destination: string, check: boolean) {
   if (lstatSync(destination, { throwIfNoEntry: false })?.isSymbolicLink()) {
     const current = readlinkSync(destination);
     if (current === source) return check ? "ok" : "unchanged";
@@ -28,7 +28,7 @@ function ensureLink(source, destination, check) {
   return "created";
 }
 
-function disableDefault(check) {
+function disableDefault(check: boolean): boolean {
   const source = realpathSync(resolve(GENERATED, "agent.md"));
   const destination = resolve(AGENTS_HOME, "agent.md");
   if (lstatSync(destination, { throwIfNoEntry: false })?.isSymbolicLink()) {
@@ -60,7 +60,7 @@ export function main() {
     let missing = false;
     for (const name of readdirSync(GENERATED).filter(name => name.endsWith(".md")).sort()) {
       const sourcePath = resolve(GENERATED, name);
-      if (!existsSync(sourcePath)) throw new Error(`нет сгенерированного файла: ${sourcePath}; сначала запустите tools/build-team.mjs`);
+      if (!existsSync(sourcePath)) throw new Error(`нет сгенерированного файла: ${sourcePath}; сначала запустите tools/build-team.mts`);
       const destination = resolve(AGENTS_HOME, name);
       const state = ensureLink(realpathSync(sourcePath), destination, check);
       if (["missing", "outdated"].includes(state)) {
@@ -68,17 +68,15 @@ export function main() {
         console.log(`${state.toUpperCase()} ${destination}`);
       } else if (state === "created") {
         console.log(`LINK ${destination} -> ${sourcePath}`);
-      } else if (state === "updated") {
-        console.log(`UPDATED ${destination} -> ${sourcePath}`);
       }
     }
     if (missing) return 1;
   } catch (error) {
-    console.error(`install-team-kimi: ${error.message}`);
+    console.error(`install-team-kimi: ${error instanceof Error ? error.message : String(error)}`);
     return 2;
   }
   console.log("team-manager включён по умолчанию для новых сессий Kimi Code и Desktop");
-  console.log("Вернуть встроенного основного агента: node tools/install-team-kimi.mjs --disable-default");
+  console.log("Вернуть встроенного основного агента: node tools/install-team-kimi.mts --disable-default");
   return 0;
 }
 

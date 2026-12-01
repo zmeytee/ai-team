@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,20 +7,20 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const script = path.join(repo, 'tools/role-stand/wrap-agent.mjs');
+const script = path.join(repo, 'tools/role-stand/wrap-agent.mts');
 
-function fixture(t) {
+function fixture(t: TestContext): string {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'team-wrap-test-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     return root;
 }
 
-function write(file, text) {
+function write(file: string, text: string): void {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
 }
 
-function run(args) {
+function run(args: string[]) {
     return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
 }
 
