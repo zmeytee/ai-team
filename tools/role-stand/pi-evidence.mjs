@@ -86,6 +86,26 @@ function isDelegation(call) {
     );
 }
 
+export function piManagerRun(events) {
+    const { final, messages, calls } = completion(events);
+    const byCall = new Map();
+    for (const event of events) {
+        if (event.type === 'message_end' && event.message === final) break;
+        if (typeof event.toolCallId !== 'string' || !event.toolCallId ||
+            !['tool_execution_start', 'tool_execution_end'].includes(event.type)) continue;
+        if (!byCall.has(event.toolCallId)) byCall.set(event.toolCallId, []);
+        byCall.get(event.toolCallId).push(event);
+    }
+    const completed = [];
+    for (const entries of byCall.values()) {
+        const [start, end] = entries;
+        if (entries.length !== 2 || start.type !== 'tool_execution_start' || end.type !== 'tool_execution_end' ||
+            end.toolName !== start.toolName || end.isError !== false) continue;
+        completed.push({ name: end.toolName, text: textContent(end.result), details: end.result?.details });
+    }
+    return { answer: textContent(final), parent: metrics(messages, calls.length, calls.filter(isDelegation).length), completed };
+}
+
 export function completedPiDelegation(events, agent) {
     const { calls } = completion(events);
     const launches = calls.filter(isDelegation);

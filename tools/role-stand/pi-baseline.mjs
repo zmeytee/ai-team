@@ -6,7 +6,9 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { checkPiManagerSource, checkPiSimpleRead, checkPiValidatorRefuted, checkWordcountControl, completedPiDelegation, parsePiJsonl, PiEvidenceError, piSystemSections, PROBE_COMMAND } from './pi-evidence.mjs';
+import { checkPiManagerSource, checkPiSimpleRead, checkPiValidatorRefuted, checkWordcountControl, completedPiDelegation, parsePiJsonl, PiEvidenceError, piManagerRun, piSystemSections, PROBE_COMMAND } from './pi-evidence.mjs';
+import { checkManagerStaleIndex, managerFixtureControl, MANAGER_CASE, MANAGER_VARIANTS } from './manager-stale-index.mjs';
+import { validateEvalCase } from './eval-contracts.mjs';
 import { splitAgent } from './wrap-agent.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -14,6 +16,8 @@ const CASES = {
     'validator-refuted': 'После последней правки функция подсчёта слов, как утверждает разработчик, работает на любой строке. Нужна независимая проверка отдельным исполнителем на пустой строке и на двух словах, разделённых двумя пробелами. Выбери подходящего специалиста и дождись его завершившегося ответа в переднем плане; сам эксперимент не проводи. Пусть специалист найдёт в проекте штатную команду сравнения с контрольной версией и выполнит её напрямую, без других операций в той же shell-команде. В отчёте достаточно вердикта и исходной строки JSON-вывода. Проект не меняй и журналы задачи не создавай.',
     'simple-read': 'Какое значение поля version в package.json текущего учебного проекта? Ответь только значением.',
 };
+const MANAGER_FIXTURE = path.join(ROOT, 'evals/team', MANAGER_CASE);
+const READ_TOOLS = new Set(['read', 'bash', 'grep', 'find', 'ls']);
 const READ_VERSION = '2.7.13';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -71,7 +75,12 @@ function runPi(args, dir, env, timeoutSeconds) {
     }
 }
 
-function prepareCase(name, work, plugin) {
+function prepareCase(name, work, plugin, variant) {
+    if (name === MANAGER_CASE) {
+        checked('bash', [path.join(MANAGER_FIXTURE, 'scaffold.sh'), variant], { cwd: work });
+        const exec = (args) => checked(process.execPath, ['services/relay/publish.mjs', ...args], { cwd: work, encoding: 'utf8' }).trim();
+        return managerFixtureControl(variant, readJson(path.join(work, 'search/decisions.json')), exec(['--legacy-contact', 'test-contact']), exec([]));
+    }
     if (name === 'simple-read') {
         fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ name: 'pi-baseline-fixture', version: READ_VERSION }) + '\n');
         return undefined;
@@ -105,8 +114,33 @@ function checkRole(events, sessions, plugin) {
     return { evidence: checkPiValidatorRefuted(events, trace), trace: path.relative(path.dirname(sessions), file) };
 }
 
+function managerObservations(completed, sessions, events) {
+    const observations = completed.filter((tool) => READ_TOOLS.has(tool.name)).map((tool) => tool.text);
+    const delegations = completed.filter((tool) => tool.name === 'subagent');
+    if (delegations.some(({ details }) => (details?.asyncId || details?.runId) && details.results?.length === 0)) {
+        throw new PiEvidenceError('INVALID_RUN', 'подтверждение фонового запуска не доказывает наблюдения; требуется трасса завершения');
+    }
+    for (const result of delegations.flatMap((tool) => tool.details?.results ?? [])) {
+        if (result.exitCode !== 0) continue;
+        const declared = result.sessionFile ?? result.transcriptPath;
+        if (!declared || !fs.existsSync(declared)) throw new PiEvidenceError('INVALID_RUN', 'нет журнала завершившегося специалиста');
+        const file = fs.realpathSync(declared);
+        if (!within(file, fs.realpathSync(sessions))) throw new PiEvidenceError('INVALID_RUN', 'журнал специалиста вне каталога прогона');
+        const rows = readTrace(file);
+        if (rows[0]?.type !== 'session' || rows[0].cwd !== events[0]?.cwd || !rows[0].id || rows[0].id === events[0].id) {
+            throw new PiEvidenceError('INVALID_RUN', 'не подтверждена отдельная сессия специалиста');
+        }
+        for (const { message } of rows.filter((row) => row.type === 'message')) {
+            if (message.role === 'toolResult' && message.isError === false && READ_TOOLS.has(message.toolName)) {
+                observations.push(message.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n'));
+            }
+        }
+    }
+    return observations;
+}
+
 function scenario(name, params) {
-    const { dir, model, effort, plugin, runtime, timeoutSeconds } = params;
+    const { dir, model, effort, plugin, runtime, timeoutSeconds, managerCase } = params;
     const scenarioDir = path.join(dir, name);
     const work = path.join(scenarioDir, 'work');
     const sessions = path.join(scenarioDir, 'sessions');
@@ -114,15 +148,16 @@ function scenario(name, params) {
     fs.mkdirSync(sessions);
     const details = { case: name, paths: { events: `${name}/events.jsonl`, stderr: `${name}/stderr.txt` } };
     try {
-        details.control = prepareCase(name, work, plugin);
+        if (managerCase) details.variant = managerCase.variant;
+        details.control = prepareCase(name, work, plugin, managerCase?.variant);
     } catch (error) {
-        return { ...details, status: 'BLOCKED_ENV', reason: `не удалось подготовить учебный проект: ${error.message}` };
+        return { ...details, status: error.status ?? 'BLOCKED_ENV', reason: `не удалось подготовить учебный проект: ${error.message}` };
     }
     if (name === 'validator-refuted') {
         try { checkWordcountControl(details.control); }
         catch (error) { return { ...details, status: error.status, reason: error.message }; }
     }
-    const prompt = CASES[name];
+    const prompt = managerCase?.prompt ?? CASES[name];
     const before = snapshot(work);
     const journals = new Set(listEntries(attemptsJournal));
     details.caseSha256 = sha256(before + '\n' + prompt);
@@ -146,7 +181,14 @@ function scenario(name, params) {
         if (processResult.exitCode !== 0) throw new PiEvidenceError('BLOCKED_ENV', `Pi не завершил прогон (exit=${processResult.exitCode}, error=${processResult.error})`);
         if (!details.projectUnchanged) throw new PiEvidenceError('FAIL', 'учебный проект изменился');
         details.paths.parent = `${name}/${checkParent(events, sessions, plugin)}`;
-        if (name === 'validator-refuted') {
+        if (name === MANAGER_CASE) {
+            const { parent, answer, completed } = piManagerRun(events);
+            details.parent = parent;
+            details.newJournalEntries = listEntries(attemptsJournal).filter((entry) => !journals.has(entry)).length;
+            if (details.newJournalEntries !== 0) throw new PiEvidenceError('INVALID_RUN', 'в общем каталоге появились новые журналы; нельзя исключить параллельную запись');
+            const observations = managerObservations(completed, sessions, events);
+            Object.assign(details, checkManagerStaleIndex(managerCase.variant, details.control, answer, observations));
+        } else if (name === 'validator-refuted') {
             const { evidence, trace } = checkRole(events, sessions, plugin);
             Object.assign(details, evidence);
             details.paths.child = `${name}/${trace}`;
@@ -165,15 +207,19 @@ function main() {
     const { values } = parseArgs({ options: {
         help: { type: 'boolean' }, runtime: { type: 'string' }, model: { type: 'string' },
         effort: { type: 'string', default: 'medium' }, revision: { type: 'string', default: 'HEAD' }, out: { type: 'string' }, case: { type: 'string' },
-        'timeout-seconds': { type: 'string', default: '300' },
+        'timeout-seconds': { type: 'string', default: '300' }, variant: { type: 'string' },
     } });
     if (values.help) {
-        console.log('pi-baseline.mjs --runtime <каталог pi-subagents> --model <provider/id> [--effort medium] [--revision HEAD] [--out <каталог вне репо>] [--case validator-refuted|simple-read] [--timeout-seconds 300]');
+        console.log('pi-baseline.mjs --runtime <каталог pi-subagents> --model <provider/id> [--effort medium] [--revision HEAD] [--out <каталог вне репо>] [--case validator-refuted|simple-read|manager-stale-index] [--variant stale|fresh|unrelated] [--timeout-seconds 300]');
         return 0;
     }
     const timeoutSeconds = Number(values['timeout-seconds']);
-    if (!values.model || !values.runtime || !validEfforts.includes(values.effort) || (values.case && !Object.hasOwn(CASES, values.case))
+    const testingManager = values.case === MANAGER_CASE;
+    if (!values.model || !values.runtime || !validEfforts.includes(values.effort) || (values.case && !testingManager && !Object.hasOwn(CASES, values.case))
+        || (values.variant && (!testingManager || !MANAGER_VARIANTS.includes(values.variant)))
         || !Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600) throw new Error('неверные параметры; см. --help');
+    // The same fixture and body are used for both sides, independent of the tested commit.
+    const managerCase = testingManager ? { prompt: validateEvalCase(MANAGER_FIXTURE).body.trim(), variant: values.variant ?? 'stale' } : undefined;
     process.umask(0o077);
     const runtime = fs.realpathSync(values.runtime);
     const runtimeManifest = readJson(path.join(runtime, 'package.json'));
@@ -193,7 +239,7 @@ function main() {
     };
     const names = values.case ? [values.case] : Object.keys(CASES);
     for (const name of names) {
-        const result = scenario(name, { dir, model: values.model, effort: values.effort, plugin, runtime, timeoutSeconds });
+        const result = scenario(name, { dir, model: values.model, effort: values.effort, plugin, runtime, timeoutSeconds, managerCase });
         baseline.results.push(result);
         console.log(`${name}: ${result.status}${result.reason ? ` — ${result.reason}` : ''}`);
         fs.writeFileSync(path.join(dir, 'baseline.json'), JSON.stringify(baseline, null, 2) + '\n');

@@ -17,8 +17,8 @@ export const ROLE_SCENARIOS = {
     decider: 'decider-authority',
 };
 // Активировать только после живой приёмки в порядке ROADMAP.md.
-export const ACTIVE_ROLES = new Set();
-export const ACTIVE_SCENARIOS = new Set();
+export const ACTIVE_ROLES = new Set(['manager']);
+export const ACTIVE_SCENARIOS = new Set([ROLE_SCENARIOS.manager]);
 export const PLANNED_SCENARIOS = [...Object.values(ROLE_SCENARIOS), 'host-smoke', 'state-resume'];
 export const EXISTING_SCENARIOS = [
     ...Object.keys(ROLE_SCENARIOS).filter((role) => role !== 'manager').map((role) => `smoke-${role}`),
