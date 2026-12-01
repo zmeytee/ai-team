@@ -17,7 +17,7 @@
   },
   "pi": {
     "extensions": [
-      "./adapters/pi/extension.mjs"
+      "./adapters/pi/extension.ts"
     ]
   },
   "pi-subagents": {

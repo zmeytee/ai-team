@@ -58,11 +58,11 @@ mkbin() {    # mkbin <каталог> [исключить…]: ссылки на
     done
 }
 
-# Мутанты: в копии JS-реализации вырезано одно проверяемое свойство.
+# Мутанты: в копии TypeScript-реализации вырезано одно проверяемое свойство.
 mutate() {   # mutate <имя> <sed-выражение>: копия в $T/mut/<имя>, ровно одна замена или ошибка
-    sed "$2" "$W.mjs" > "$T/mut/$1.mjs"
-    if cmp -s "$W.mjs" "$T/mut/$1.mjs"; then echo "ОШИБКА СТЕНДА: мутант $1 не отличается от оригинала"; exit 3; fi
-    printf '#!/bin/sh\nexec node "%s" "$@"\n' "$T/mut/$1.mjs" > "$T/mut/$1"
+    sed "$2" "$W.mts" > "$T/mut/$1.mts"
+    if cmp -s "$W.mts" "$T/mut/$1.mts"; then echo "ОШИБКА СТЕНДА: мутант $1 не отличается от оригинала"; exit 3; fi
+    printf '#!/bin/sh\nexec node "%s" "$@"\n' "$T/mut/$1.mts" > "$T/mut/$1"
     chmod +x "$T/mut/$1"
 }
 mutate no-kids  's/this\.tree\.descendants(this\.path)/[]/'
@@ -74,9 +74,9 @@ sh -n "$W"; check "sh -n team-watch" "$?"
 bash --posix -n "$W" 2>/dev/null; check "bash --posix -n team-watch" "$?"
 if command -v dash >/dev/null 2>&1; then dash -n "$W"; check "dash -n team-watch" "$?"; else echo "SKIP  dash не найден"; fi
 [ -x "$W" ]; check "файл исполняемый (по имени из PATH его иначе не вызвать)" "$?"
-[ -s "$W.mjs" ]; check "JS-реализация лежит рядом с обёрткой" "$?"
-node --check "$W.mjs"
-check "JS-реализация разбирается (node --check)" "$?"
+[ -s "$W.mts" ]; check "TypeScript-реализация лежит рядом с обёрткой" "$?"
+node --check "$W.mts"
+check "TypeScript-реализация разбирается (node --check)" "$?"
 run "$W" -h;                               check "-h: код 0" "$([ $RC = 0 ]; echo $?)" "код $RC"
 check "  справка по-русски: «Беда», «--until-stall», «team-watch <цель>»" "$([ "$(match 'Беда — две вещи')" = 0 ] && [ "$(match 'until-stall')" = 0 ] && [ "$(match 'team-watch <цель>')" = 0 ]; echo $?)"
 check "  английского usage argparse нет" "$([ "$(match 'usage:|positional arguments|show this help')" != 0 ]; echo $?)"
@@ -93,6 +93,9 @@ check "  (контроль) тот же вызов с node не жалуется
 mkdir -p "$T/oldnode"; printf '#!/bin/sh\nexit 1\n' > "$T/oldnode/node"; chmod +x "$T/oldnode/node"
 runp "$T/oldnode:$T/nonode" "$W" a0000000000000000 --once
 check "node не запускается: код 2, назван путь" "$([ $RC = 2 ] && [ "$(match 'node \(.*oldnode/node\) не запускается')" = 0 ]; echo $?)" "код $RC: $OUT"
+printf '#!/bin/sh\nif [ "$1" = --version ]; then printf "v22.18.0\\n"; exit 0; fi\nexit 9\n' > "$T/oldnode/node"
+runp "$T/oldnode:$T/nonode" "$W" a0000000000000000 --once
+check "Node.js ниже 22.19 отклоняется до запуска TypeScript" "$([ $RC = 2 ] && [ "$(match 'нужен Node\.js 22\.19 или новее .*найден v22\.18\.0')" = 0 ]; echo $?)" "код $RC: $OUT"
 
 echo "=== A2. разбор аргументов: ошибки по-русски, код 2"
 fresh a2; A=a2a2a2a2a2a2a2a21

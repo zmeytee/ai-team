@@ -276,17 +276,25 @@ no_settings
 mkbin "$T/nojq" jq python3
 put_user "$(rules 'Read(//**/ok.log)')"
 runp "$T/nojq" --log "$T/proj/ok.log" --match CANARY --timeout 2
-expect "без jq (запасной разбор node): правило действует, отказ" 2 'лог закрыт правилом Read\(//\*\*/ok.log\) из .*/cfg/settings.json' 'CANARY'
+expect "без jq (разбор TypeScript): правило действует, отказ" 2 'лог закрыт правилом Read\(//\*\*/ok.log\) из .*/cfg/settings.json' 'CANARY'
 put_user "$(rules 'Read(//**/nothing.log)')"
 runp "$T/nojq" --log "$T/proj/ok.log" --match CANARY --timeout 3
 expect "  без jq, правило о другом файле: читается, метка видна (контроль)" 0 'CANARY' -
 put_user '{bad'
 runp "$T/nojq" --log "$T/proj/ok.log" --match CANARY --timeout 2
 expect "  без jq, битый JSON: отказ" 2 'лог не читаю: не вышло прочитать запреты' 'CANARY'
-mkbin "$T/notools" jq python3 node
+put_user '{"permissions":{"deny":{}}}'
+runp "$T/nojq" --log "$T/proj/ok.log" --match CANARY --timeout 2
+expect "  без jq, deny не массив: отказ" 2 'лог не читаю: не вышло прочитать запреты' 'CANARY'
+mkbin "$T/notools" jq node
 put_user "$(rules 'Read(//**/nothing.log)')"
 runp "$T/notools" --log "$T/proj/ok.log" --match CANARY --timeout 2
-expect "нет ни jq, ни node, файл настроек есть: лог не читаем" 2 'лог не читаю: не вышло прочитать запреты.*нет ни jq, ни node' 'CANARY'
+expect "нет ни jq, ни node, файл настроек есть: лог не читаем" 2 'лог не читаю: не вышло прочитать запреты.*jq или Node\.js 22\.19\+' 'CANARY'
+mkdir -p "$T/unsupported-node"
+printf '#!/bin/sh\nexit 9\n' > "$T/unsupported-node/node"
+chmod +x "$T/unsupported-node/node"
+runp "$T/unsupported-node:$T/notools" --log "$T/proj/ok.log" --match CANARY --timeout 2
+expect "node не может запустить TypeScript: лог не читаем" 2 'лог не читаю: не вышло прочитать запреты.*jq или Node\.js 22\.19\+' 'CANARY'
 no_settings
 runp "$T/notools" --log "$T/proj/ok.log" --match CANARY --timeout 3
 expect "  нет ни jq, ни node, но и файлов настроек нет: читать нечем запрещать — читается (контроль)" 0 'CANARY' -

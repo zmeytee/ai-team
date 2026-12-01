@@ -10,19 +10,26 @@ const FIND_WAIT = 60;
 const AGENT_ID = /^a[0-9a-f]{8,}$/;
 const WORKFLOW_ID = /^wf_[A-Za-z0-9_-]+$/;
 
+type JsonRecord = Record<string, unknown>;
+type WatchState = { silent: number; doing: string; path: string };
+type AgentState = WatchState & { finished: boolean; stopped?: boolean };
+type PollResult = [finished: boolean, status: string, watched: [label: string, state: WatchState][], lost: string[]];
+type NumericOption = 'stall' | 'beat' | 'poll' | 'grace';
+type Options = Record<NumericOption, number> & { untilStall: boolean; once: boolean };
+
 class Bad extends Error {}
 
-function emit(text) {
+function emit(text: string): void {
     process.stdout.write(`${text}\n`);
 }
 
-function expandHome(value) {
+function expandHome(value: string): string {
     if (value === '~') return os.homedir();
     if (value.startsWith('~/')) return path.join(os.homedir(), value.slice(2));
     return value;
 }
 
-function realpath(value) {
+function realpath(value: string): string {
     try {
         return fs.realpathSync(value);
     } catch {
@@ -34,12 +41,12 @@ function configDir() {
     return realpath(expandHome(process.env.CLAUDE_CONFIG_DIR || '~/.claude'));
 }
 
-function namePattern(pattern) {
+function namePattern(pattern: string): RegExp {
     const source = pattern.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
     return new RegExp(`^${source}$`);
 }
 
-function matchFiles(base, segments) {
+function matchFiles(base: string, segments: string[]): string[] {
     if (segments.length === 0) return fs.existsSync(base) ? [base] : [];
     const [head, ...rest] = segments;
     if (!head.includes('*')) return matchFiles(path.join(base, head), rest);
@@ -53,26 +60,30 @@ function matchFiles(base, segments) {
     return names.filter(name => pattern.test(name)).flatMap(name => matchFiles(path.join(base, name), rest));
 }
 
-function find(tail) {
+function find(tail: string): string[] {
     return matchFiles(path.join(configDir(), 'projects'), ['*', '*', ...tail.split('/')]);
 }
 
-function short(value, limit = 70) {
+function short(value: unknown, limit = 70): string {
     let text = String(value).replace(/\s+/g, ' ').trim();
     text = text.replace(/\d{6,}/g, match => '#'.repeat(match.length));
     const chars = Array.from(text);
     return chars.length <= limit ? text : `${chars.slice(0, limit - 1).join('')}…`;
 }
 
-function minutes(seconds) {
+function minutes(seconds: number): string {
     return seconds < 60 ? '<1 мин' : `${Math.floor(seconds / 60)} мин`;
 }
 
-function asRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {};
+function isRecord(value: unknown): value is JsonRecord {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function toolDesc(name, input) {
+function asRecord(value: unknown): JsonRecord {
+    return isRecord(value) ? value : {};
+}
+
+function toolDesc(name: unknown, input: unknown): string {
     const inp = asRecord(input);
     if (name === 'Bash') {
         const extra = [];
@@ -93,10 +104,10 @@ function toolDesc(name, input) {
             return `${name} «${short(value, 50)}»`;
         }
     }
-    return name;
+    return String(name);
 }
 
-function tailRecords(filePath) {
+function tailRecords(filePath: string): unknown[] {
     try {
         const size = fs.statSync(filePath).size;
         let chunk = 262144;
@@ -112,7 +123,7 @@ function tailRecords(filePath) {
             }
             let lines = data.toString('utf8').split('\n');
             if (size > chunk) lines = lines.slice(1);
-            const records = [];
+            const records: unknown[] = [];
             for (const line of lines) {
                 if (!line.trim()) continue;
                 try {
@@ -127,21 +138,21 @@ function tailRecords(filePath) {
     }
 }
 
-function blocksOf(record) {
+function blocksOf(record: unknown): JsonRecord[] {
     const content = asRecord(asRecord(record).message).content;
     if (typeof content === 'string') return [{ type: 'text', text: content }];
-    return Array.isArray(content) ? content.filter(block => block !== null && typeof block === 'object' && !Array.isArray(block)) : [];
+    return Array.isArray(content) ? content.filter(isRecord) : [];
 }
 
-function interrupted(blocks) {
+function interrupted(blocks: JsonRecord[]): boolean {
     return blocks.some(block => block.type === 'text' && String(block.text ?? '').startsWith('[Request interrupted'));
 }
 
-function mtime(filePath) {
+function mtime(filePath: string): number {
     return fs.statSync(filePath).mtimeMs / 1000;
 }
 
-function agentState(filePath, now) {
+function agentState(filePath: string, now: number): AgentState {
     let silent;
     try {
         silent = now - mtime(filePath);
@@ -149,8 +160,8 @@ function agentState(filePath, now) {
         return { finished: false, silent: 0, doing: 'транскрипта ещё нет', path: filePath };
     }
     const records = tailRecords(filePath);
-    const toolBefore = new Map();
-    let lastTool = null;
+    const toolBefore = new Map<number, unknown>();
+    let lastTool: unknown = null;
     records.forEach((record, index) => {
         toolBefore.set(index, lastTool);
         for (const block of blocksOf(record)) {
@@ -165,9 +176,8 @@ function agentState(filePath, now) {
         const kind = record.type;
         const blocks = blocksOf(record);
         if (kind === 'assistant') {
-            const uses = blocks.filter(block => block.type === 'tool_use');
-            if (uses.length > 0) {
-                const use = uses.at(-1);
+            const use = blocks.filter(block => block.type === 'tool_use').at(-1);
+            if (use) {
                 doing = `ждёт ${toolDesc(use.name || '?', use.input)}`;
             } else if (asRecord(record.message).stop_reason === 'end_turn') {
                 doing = 'закончил';
@@ -201,7 +211,7 @@ function agentState(filePath, now) {
     return { finished, stopped, silent, doing, path: filePath };
 }
 
-function agentLabel(filePath) {
+function agentLabel(filePath: string): string {
     const meta = `${filePath.slice(0, -'.jsonl'.length)}.meta.json`;
     try {
         const description = asRecord(JSON.parse(fs.readFileSync(meta, 'utf8'))).description;
@@ -211,20 +221,23 @@ function agentLabel(filePath) {
 }
 
 class Workflow {
-    constructor(runDir) {
+    readonly dir: string;
+    readonly name: string;
+    private idleSince: number | null = null;
+
+    constructor(runDir: string) {
         this.dir = runDir;
         this.name = path.basename(runDir.replace(/\/+$/g, ''));
-        this.idleSince = null;
     }
 
-    poll(now) {
-        const labels = new Map();
-        const latest = new Map();
-        const done = new Set();
+    poll(now: number): PollResult {
+        const labels = new Map<unknown, string>();
+        const latest = new Map<unknown, unknown>();
+        const done = new Set<unknown>();
         try {
             const lines = fs.readFileSync(path.join(this.dir, 'journal.jsonl'), 'utf8').split('\n');
             for (const line of lines) {
-                let record;
+                let record: JsonRecord;
                 try {
                     record = asRecord(JSON.parse(line));
                 } catch {
@@ -241,9 +254,10 @@ class Workflow {
                 }
             }
         } catch (error) {
-            throw new Bad(`${this.name}: журнал не читается (${error.code || error.message})`);
+            const failure = error as NodeJS.ErrnoException;
+            throw new Bad(`${this.name}: журнал не читается (${failure.code || failure.message})`);
         }
-        const running = [];
+        const running: [id: unknown, label: string | undefined, state: AgentState][] = [];
         let stopped = 0;
         for (const [key, aid] of latest) {
             if (done.has(key)) continue;
@@ -259,7 +273,7 @@ class Workflow {
         } else if (this.idleSince === null) {
             this.idleSince = now;
         }
-        const finished = running.length === 0 && now - this.idleSince >= FINISH_GRACE;
+        const finished = running.length === 0 && this.idleSince !== null && now - this.idleSince >= FINISH_GRACE;
         const ready = [...latest.keys()].filter(key => done.has(key)).length;
         let head = `пульс ${this.name}: готово ${ready} из ${latest.size}`;
         if (stopped) head += `, прервано ${stopped}`;
@@ -274,22 +288,27 @@ class Workflow {
     }
 }
 
-function subagentsDir(filePath) {
+function subagentsDir(filePath: string): string {
     let dir = path.dirname(filePath);
     while (path.basename(dir) !== 'subagents' && path.dirname(dir) !== dir) dir = path.dirname(dir);
     return path.basename(dir) === 'subagents' ? dir : path.dirname(filePath);
 }
 
 class Tree {
-    constructor(filePath) {
+    private readonly sub: string;
+    private readonly calls = new Map<string, { off: number; ids: Set<unknown> }>();
+    private readonly metas = new Map<string, unknown>();
+
+    constructor(filePath: string) {
         this.sub = subagentsDir(filePath);
-        this.calls = new Map();
-        this.metas = new Map();
     }
 
-    callIds(filePath) {
-        if (!this.calls.has(filePath)) this.calls.set(filePath, { off: 0, ids: new Set() });
-        const state = this.calls.get(filePath);
+    callIds(filePath: string): Set<unknown> {
+        let state = this.calls.get(filePath);
+        if (!state) {
+            state = { off: 0, ids: new Set() };
+            this.calls.set(filePath, state);
+        }
         try {
             const size = fs.statSync(filePath).size;
             if (size < state.off) {
@@ -309,7 +328,7 @@ class Tree {
                 const end = data.lastIndexOf(10) + 1;
                 for (const line of data.subarray(0, end).toString('utf8').split('\n')) {
                     if (!line.includes('"tool_use"') || (!line.includes('"Agent"') && !line.includes('"Task"'))) continue;
-                    let record;
+                    let record: unknown;
                     try {
                         record = JSON.parse(line);
                     } catch {
@@ -327,7 +346,7 @@ class Tree {
         return state.ids;
     }
 
-    descendants(root) {
+    descendants(root: string): string[] {
         const metaPaths = [
             ...matchFiles(this.sub, ['agent-*.meta.json']),
             ...matchFiles(this.sub, ['workflows', '*', 'agent-*.meta.json']),
@@ -339,15 +358,15 @@ class Tree {
                 this.metas.set(metaPath, data.toolUseId);
             } catch {}
         }
-        const byCall = new Map();
+        const byCall = new Map<unknown, string>();
         for (const [metaPath, toolUseId] of this.metas) {
             if (toolUseId) byCall.set(toolUseId, `${metaPath.slice(0, -'.meta.json'.length)}.jsonl`);
         }
-        const found = [];
+        const found: string[] = [];
         let queue = [root];
         const seen = new Set([root]);
         while (queue.length > 0 && found.length < 200) {
-            const next = [];
+            const next: string[] = [];
             for (const parent of queue) {
                 for (const toolUseId of this.callIds(parent)) {
                     const child = byCall.get(toolUseId);
@@ -366,16 +385,19 @@ class Tree {
 
 class Agent {
     static grace = WAKE_GRACE;
+    readonly path: string;
+    readonly name: string;
+    private readonly tree: Tree;
+    private last: number | null = null;
+    private gone = false;
 
-    constructor(filePath) {
+    constructor(filePath: string) {
         this.path = filePath;
         this.name = `агент ${agentLabel(filePath)}`;
         this.tree = new Tree(filePath);
-        this.last = null;
-        this.gone = false;
     }
 
-    poll(now) {
+    poll(now: number): PollResult {
         if (this.gone) return [true, `пульс ${this.name}: пропал`, [], []];
         try {
             this.last = mtime(this.path);
@@ -387,7 +409,7 @@ class Agent {
             ]];
         }
         const own = agentState(this.path, now);
-        const kids = this.tree.descendants(this.path).map(kid => [kid, agentState(kid, now)]);
+        const kids = this.tree.descendants(this.path).map((kid): [string, AgentState] => [kid, agentState(kid, now)]);
         const alive = kids.filter(([, state]) => !state.finished);
         const kidsLast = Math.max(0, ...kids.map(([, state]) => now - state.silent));
         let doing;
@@ -413,11 +435,11 @@ class Agent {
     }
 }
 
-function latestByMtime(paths) {
-    return paths.reduce((best, candidate) => best === null || mtime(candidate) > mtime(best) ? candidate : best, null);
+function latestByMtime(paths: string[]): string | null {
+    return paths.reduce<string | null>((best, candidate) => best === null || mtime(candidate) > mtime(best) ? candidate : best, null);
 }
 
-function resolveTarget(arg) {
+function resolveTarget(arg: string): Agent | Workflow | null {
     const expanded = expandHome(arg);
     if (fs.existsSync(expanded)) {
         const resolved = fs.realpathSync(expanded);
@@ -430,27 +452,29 @@ function resolveTarget(arg) {
     }
     if (WORKFLOW_ID.test(arg)) {
         const hits = find(path.join('subagents', 'workflows', arg, 'journal.jsonl'));
-        return hits.length > 0 ? new Workflow(path.dirname(latestByMtime(hits))) : null;
+        const latest = latestByMtime(hits);
+        return latest === null ? null : new Workflow(path.dirname(latest));
     }
     if (AGENT_ID.test(arg)) {
         const hits = [
             ...find(path.join('subagents', `agent-${arg}.jsonl`)),
             ...find(path.join('subagents', 'workflows', '*', `agent-${arg}.jsonl`)),
         ];
-        return hits.length > 0 ? new Agent(latestByMtime(hits)) : null;
+        const latest = latestByMtime(hits);
+        return latest === null ? null : new Agent(latest);
     }
     throw new Bad(`${arg}: не похоже ни на wf_…, ни на id агента, ни на путь к файлу`);
 }
 
-function parse(argv) {
-    const options = { untilStall: false, once: false, stall: 15, beat: 0, poll: 30, grace: WAKE_GRACE };
-    const numbers = {
+function parse(argv: string[]): [string[], Options] {
+    const options: Options = { untilStall: false, once: false, stall: 15, beat: 0, poll: 30, grace: WAKE_GRACE };
+    const numbers: Partial<Record<string, [NumericOption, string]>> = {
         '--stall': ['stall', 'положительное число минут'],
         '--beat': ['beat', 'неотрицательное число минут (0 — без пульса)'],
         '--poll': ['poll', 'положительное число секунд'],
         '--grace': ['grace', 'неотрицательное число секунд'],
     };
-    const targets = [];
+    const targets: string[] = [];
     let index = 0;
     while (index < argv.length) {
         const arg = argv[index];
@@ -459,16 +483,17 @@ function parse(argv) {
             const eq = arg.indexOf('=');
             const name = eq >= 0 ? arg.slice(0, eq) : arg;
             let value = eq >= 0 ? arg.slice(eq + 1) : '';
+            const numeric = numbers[name];
             if (name === '--until-stall' || name === '--once') {
                 if (eq >= 0) throw new Bad(`${name}: значение не нужно`);
                 options[name === '--until-stall' ? 'untilStall' : 'once'] = true;
-            } else if (numbers[name]) {
+            } else if (numeric) {
                 if (eq < 0) {
                     if (index >= argv.length) throw new Bad(`${name}: нужно значение`);
                     value = argv[index];
                     index += 1;
                 }
-                const [key, need] = numbers[name];
+                const [key, need] = numeric;
                 const number = value.trim() ? Number(value) : NaN;
                 if (!Number.isFinite(number) || number < 0 || (number === 0 && (key === 'stall' || key === 'poll'))) {
                     throw new Bad(`${name}: нужно ${need}, получено «${value}»`);
@@ -490,9 +515,9 @@ function nowSeconds() {
     return Date.now() / 1000;
 }
 
-async function main(argv) {
-    let args;
-    let options;
+async function main(argv: string[]): Promise<number> {
+    let args: string[];
+    let options: Options;
     try {
         [args, options] = parse(argv);
     } catch (error) {
@@ -502,7 +527,7 @@ async function main(argv) {
     }
     Agent.grace = options.grace;
 
-    const targets = [];
+    const targets: Array<Agent | Workflow> = [];
     let pending = [...args];
     const deadline = nowSeconds() + (options.once ? 0 : FIND_WAIT);
     while (pending.length > 0) {
@@ -531,7 +556,7 @@ async function main(argv) {
     }
 
     const stall = options.stall * 60;
-    const nextAlarm = new Map();
+    const nextAlarm = new Map<string, number>();
     let lastBeat = nowSeconds();
     while (true) {
         const now = nowSeconds();

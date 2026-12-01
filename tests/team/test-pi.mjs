@@ -21,7 +21,7 @@ test("Pi package and generated profiles preserve the complete contract", () => {
   assert.ok(existsSync(manifestPath));
   const manifest = JSON.parse(read(manifestPath));
   assert.equal(manifest.name, "ai-team");
-  assert.deepEqual(manifest.pi.extensions, ["./adapters/pi/extension.mjs"]);
+  assert.deepEqual(manifest.pi.extensions, ["./adapters/pi/extension.ts"]);
   assert.deepEqual(manifest["pi-subagents"].agents, ["./agents/pi"]);
   assert.ok(manifest.dependencies["pi-subagents"]);
   const claude = JSON.parse(read(resolve(ROOT, ".claude-plugin/plugin.json")));
@@ -69,7 +69,7 @@ test("Pi package and generated profiles preserve the complete contract", () => {
   assert.ok(manager.includes("resume"));
   assert.ok(manager.includes("~/.pi/agent/team/tasks/"));
 
-  const extensionPath = resolve(ROOT, "adapters/pi/extension.mjs");
+  const extensionPath = resolve(ROOT, "adapters/pi/extension.ts");
   assert.ok(existsSync(extensionPath));
   const extension = read(extensionPath);
   assert.ok(extension.includes("systemPromptOptions.sections"));

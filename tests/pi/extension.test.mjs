@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const extensionPath = new URL("../../adapters/pi/extension.mjs", import.meta.url);
+const extensionPath = new URL("../../adapters/pi/extension.ts", import.meta.url);
 
 async function load() {
   const { default: register } = await import(extensionPath);

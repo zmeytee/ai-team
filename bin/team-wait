@@ -30,8 +30,8 @@
 # Лог читается, только если его путь не закрыт правилом Read(...) из deny в настройках: пользователя
 # ($CLAUDE_CONFIG_DIR/settings.json, по умолчанию ~/.claude/settings.json) и проекта (.claude/settings.json и
 # .claude/settings.local.json в текущем каталоге и выше). Хука на чтение нет, и через эту команду секрет иначе попал бы
-# в транскрипт. Правил не прочитать (файл настроек не разбирается, ссылка на него оборвана, нет ни jq, ни node) — лог
-# не читаем; нет файла настроек вовсе — запретов нет. Правила управляемых (managed) настроек не читаются. Это защита
+# в транскрипт. Если правила нельзя прочитать (битый файл настроек, оборванная ссылка, нет jq или Node.js 22.19+),
+# лог не читаем; нет файла настроек вовсе — запретов нет. Правила управляемых (managed) настроек не читаются. Это защита
 # от случайного чтения, а не граница безопасности: окружение вызова (HOME, CLAUDE_CONFIG_DIR) она не охраняет.
 
 set -u
@@ -184,14 +184,22 @@ json_rules() {
     if command -v jq >/dev/null 2>&1; then
         jq -r '(.permissions.deny // [])[] | strings' "$1" 2>/dev/null
     elif command -v node >/dev/null 2>&1; then
-        node -e '
-const fs = require("node:fs");
+        node --input-type=module-typescript - "$1" 2>/dev/null <<'TYPESCRIPT'
+import { readFileSync } from "node:fs";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+const [major, minor] = process.versions.node.split(".").map(Number);
+if (major < 22 || (major === 22 && minor < 19)) process.exit(1);
+
 try {
-    const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-    if (!data || typeof data !== "object" || Array.isArray(data)) process.exit(1);
+    const data: unknown = JSON.parse(readFileSync(process.argv[2], "utf8"));
+    if (!isRecord(data)) process.exit(1);
     const permissions = data.permissions;
     if (permissions == null) process.exit(0);
-    if (typeof permissions !== "object" || Array.isArray(permissions)) process.exit(1);
+    if (!isRecord(permissions)) process.exit(1);
     const deny = permissions.deny;
     if (deny == null) process.exit(0);
     if (!Array.isArray(deny)) process.exit(1);
@@ -201,7 +209,7 @@ try {
 } catch {
     process.exit(1);
 }
-' "$1" 2>/dev/null
+TYPESCRIPT
     else
         return 3
     fi
@@ -210,7 +218,7 @@ try {
 load_file() {   # $1 — файл настроек; $2 — корень для «/путь»
     R_SRC=$1
     _out=$(json_rules "$1") \
-        || die "лог не читаю: не вышло прочитать запреты чтения из $1 (файл не разбирается как JSON или нет ни jq, ни node)"
+        || die "лог не читаю: не вышло прочитать запреты чтения из $1 (нужен читаемый JSON и jq или Node.js 22.19+)"
     while IFS= read -r _line; do
         add_rule "$_line" "$2"
     done <<EOF
