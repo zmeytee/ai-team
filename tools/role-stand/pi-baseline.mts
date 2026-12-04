@@ -203,7 +203,7 @@ function scenario(name: CaseName, params: ScenarioOptions): ScenarioResult {
     const before = snapshot(work);
     const journals = new Set(listEntries(attemptsJournal));
     details.caseSha256 = sha256(before + '\n' + prompt);
-    const args = ['--offline', '--no-approve', '--no-mcp', '--no-extensions', '--no-context-files', '--no-skills', '--no-prompt-templates', '-e', plugin, '-e', runtime,
+    const args = ['--offline', '--no-approve', '--no-mcp', '--no-extensions', '--no-context-files', '--no-skills', '--no-prompt-templates', '-e', plugin, '-e', runtime, ...(process.env.PI_BASELINE_PROVIDER ? ['-e', process.env.PI_BASELINE_PROVIDER] : []),
         '--tools', 'read,bash,subagents_enable,subagent', '--mode', 'json', '-p', '--model', model, '--thinking', effort, '--session-dir', sessions, prompt];
     const env: NodeJS.ProcessEnv = {
         ...process.env,
