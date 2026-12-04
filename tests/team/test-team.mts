@@ -119,7 +119,7 @@ test("manifests and generated agent sets are correct", () => {
   const sharedManager = read(resolve(TEAM, "shared/manager.md"));
   check("простая задача: допускается работа без субагентов", sharedManager.includes("отвечай сам без субагентов"));
   check("простая задача: не строится цепочка ролей", sharedManager.includes("если нужен один специалист, не строй цепочку"));
-  check("менеджер: нет обязательной делегации", sharedManager.includes("Обязательной делегации нет"));
+  check("менеджер: обязательная делегация реализации и исследования", sharedManager.includes("Для проектной реализации и поиска причины делегация обязательна"));
   check("менеджер: работает с общей информацией", sharedManager.includes("отвечать на общие вопросы"));
   check("менеджер: выполняет минимальный поиск", sharedManager.includes("минимальный поиск по файлам и истории"));
   check("менеджер: выполняет собственный анализ", sharedManager.includes("небольшой самостоятельный анализ"));
@@ -163,7 +163,7 @@ test("manifests and generated agent sets are correct", () => {
   }
 
   const claudeOn = read(resolve(TEAM, "skills/on/SKILL.md"));
-  check("Claude on: использует общее ядро менеджера", claudeOn.includes("Обязательной делегации нет"));
+  check("Claude on: использует общее ядро менеджера", claudeOn.includes("Для проектной реализации и поиска причины делегация обязательна"));
   check("оба менеджера: один владелец записи", manager.includes("только один активный владелец записи кода") && claudeOn.includes("только один активный владелец записи кода"));
   assert.doesNotMatch(claudeOn, /параллельные — только на непересекающихся файлах/, "Claude не должен разрешать двух кодеров в одном дереве");
   check("Claude on: содержит team-идентификаторы", claudeOn.includes("`team:reviewer`") && claudeOn.includes("`team:explorer`"));
